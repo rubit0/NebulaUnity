@@ -95,7 +95,7 @@ AssetContainers/
     └── content.txt                # optional: "dep1,dep2" for LoadAsset dependency resolution
 ```
 
-Download flow: fetch zip → write `download.zip` → `ZipFile.ExtractToDirectory` → delete zip.
+Download flow: buffer zip → extract to a fresh directory → validate flat names and required files → swap directories → replace index. `AssetCache` rolls back a failed index commit. Legacy index entries without a platform are iOS.
 
 ---
 
@@ -105,42 +105,40 @@ Download flow: fetch zip → write `download.zip` → `ZipFile.ExtractToDirector
 
 ```
 AssetProxy (in folder)
-    → AssetsManagerWindow assigns assetBundleName = proxy.Id on folder
+    → NebulaPackageBuilder.Collect resolves folder assets and labeled dependencies
+    → Exclude *.cs and AssetProxy assets
     → BuildPipeline.BuildAssetBundles (per selected BuildTarget)
-    → Exclude *.cs from assetNames
     → Zip bundle files + content.txt (dependencies)
     → ManagementWebService.AddRelease(containerId, notes)
     → ManagementWebService.AppendPackage(containerId, releaseId, zip bytes, platform)
 ```
 
-**Entry point:** `AssetsManagerWindow.StartBuildProcessForProxy`
+**Entry point:** `AssetsManagerWindow.Publish → ContinuePublish`
 
 **Auth:** `EditorPrefs` key `Nebula_AuthToken` (management token, Bearer header).
 
 **Settings:** first `NebulaSettings` asset found in project via `AssetDatabase.FindAssets`.
 
-**Side effect:** `BuildPipeline.BuildAssetBundles` causes a **domain reload**. Window instance fields (`_buildStatusMessage`, `_isPerformingBuild`, etc.) are lost unless persisted (e.g. `SessionState`) and restored in `OnEnable`. Current code does **not** persist build state across reload — agents fixing upload UX should address this.
+The Editor stores Activity in `SessionState` and checkpoints a pending build before assembly reload. `CreateGUI` recovers the local staging phase. Never automatically repeat a release or upload POST after an uncertain result. The job stores no management token.
 
 ### Flow B — Consume (Runtime)
 
 ```
 NebulaSettings.Endpoint
-    → AssetsManager.Init()
-        → InitAssetContainersDirectory, LoadAssetsIndex
-        → new AssetsWebservice(endpoint) — reads PlayerPrefs token
-        → if authenticated && no local assets → Fetch()
-    → LoginUser (optional)
-    → Fetch() — GET /assets, diff vs local index
+    → new AssetsManager(settings) reads the PlayerPrefs token
+    → InitAsync() loads local storage, legacy Init() also fetches when authenticated and empty
+    → LoginAsync (optional)
+    → FetchAsync() compares GET /assets with the local index
         → AvailableRemoteAssets (new)
-        → UpdateableAssets (remote Timestamp > local)
-        → removes obsolete local containers
-    → DownloadAsset(AssetDto) — pick platform package, download zip, update index
-    → LoadAsset(Asset) — LoadFromFileAsync + load dependency sub-bundles from content.txt
+        → UpdateableAssets (changed release, platform or missing files)
+        → removes obsolete local containers after catalog validation
+    → DownloadAssetAsync(AssetDto) selects a platform, installs and returns the local Asset
+    → LoadAsset(Asset) opens dependencies from content.txt before the main bundle
     → LoadAndInstantiateAll — LoadAllAssetsAsync<GameObject> + Instantiate
     → UnloadAsset — unload main + tracked sub-bundles
 ```
 
-**Entry point:** `new AssetsManager(settings)` then `await Init()`.
+**Entry point:** `new AssetsManager(settings)` then `await manager.InitAsync()`.
 
 **Auth:** `PlayerPrefs` key `Nebula_AuthToken` (same key name as Editor, different store).
 
@@ -166,7 +164,7 @@ Base: `{Endpoint}/manage`
 
 | Method | HTTP | Path | Notes |
 |--------|------|------|-------|
-| `GetAllContainer` | GET | `/container` | |
+| `GetAllContainers` (alias `GetAllContainer`) | GET | `/container` | |
 | `GetContainer` | GET | `/container/{id}` | |
 | `CreateNewContainer` | POST | `/container` | Form: `Name` |
 | `GetReleases` | GET | `/container/{id}/releases` | |
@@ -175,13 +173,13 @@ Base: `{Endpoint}/manage`
 | `AppendPackage` | POST | `/container/{id}/releases/{releaseId}/packages` | Form: `FileMain` (bytes), `PackagePlatform` |
 | `UpdateReleaseChannelSlot` | POST | `/container/{id}/slot/{channel}/{releaseId}` | `channel`: `Dev` \| `Release` |
 | `UpdateContainerMeta` | POST | `/container/{id}/meta` | Form: `Meta[key]` entries |
-| `UpdateContainerAccessGroups` | POST | `/container/{id}/access` | Form: `AccessGroups` (JSON string) |
+| `UpdateContainerAccessGroups` | POST | `/container/{id}/access` | Repeated `AccessGroups` form fields |
 
 ### Response wrapper
 
 `Nebula.Shared.API.WebResponse<T>` / `WebResponse`:
 
-- `IsSuccess`, `Content` (generic), `ErrorMessage`
+- `IsSuccess`, `Content` (generic), `ErrorMessage`, `StatusCode`
 - Factories: `Success(...)`, `Failed(errorMessage)`
 
 ---
@@ -194,22 +192,15 @@ Base: `{Endpoint}/manage`
 
 Construction: `new AssetsManager(NebulaSettings settings)`.
 
-Must call `Init()` before `Sync()`. `Init()` is idempotent (`_didInit` guard).
+Await `InitAsync()` or `Init()` before use. Concurrent initialization shares a task and failed initialization can be retried. Use one manager per cache. `SyncAsync()` reports catalog and per-ID errors separately.
 
 State buckets after `Fetch()`:
 
 - `LocalAssets` — from `AssetsIndex`
 - `AvailableRemoteAssets` — on server, not local
-- `UpdateableAssets` — local exists but server `Timestamp` is newer
+- `UpdateableAssets` — changed version, newer timestamp, platform mismatch or incomplete installation
 
-**Important implementation detail — platform selection in `DownloadAsset`:**
-
-```csharp
-var package = assetDto.Packages.SingleOrDefault(p =>
-    p.Platform == RuntimePlatform.IPhonePlayer.ToString());
-```
-
-This is **hardcoded to iOS**. Agents adding multi-platform download support should map `Application.platform` to `PackageDto.Platform` using the same mapping as `AssetsManagerWindow.NeutralTargetPlatform`:
+`ResolvePackage` compares `PackageDto.Platform` with `PackagePlatform.ToString()`. Players use `Application.platform`. The Editor uses the active target symbols for these platforms. An explicit `RuntimePlatform` constructor argument overrides selection. Match `NebulaPackageBuilder.GetPlatform` when extending the contract.
 
 | BuildTarget | Platform string |
 |-------------|-----------------|
@@ -228,14 +219,13 @@ Notable: `ClearAllAssets()` wipes `AssetContainers/` and re-inits empty index.
 
 `EditorWindow` with `[MenuItem("Nebula/Nebula Assets Manager")]`.
 
-Build pipeline details:
+Build pipeline details
 
-- Temp build dir: `<project-root>/AssetBuildTemp/`
-- Assigns `folderImporter.assetBundleName = proxy.Id` on proxy's parent folder
-- Filters `assetNames` with `.Where(path => !path.EndsWith(".cs", ...))` — **required**; including `.cs` breaks builds
-- Writes `content.txt` with comma-joined `proxy.Dependencies`
-- Zips only files whose basename matches manifest bundle names
-- Cleans up: `AssetDatabase.RemoveAssetBundleName`, deletes `AssetBuildTemp`
+- `NebulaPackageBuilder.Build(proxy, target, outputPath)` builds offline without modifying folder labels.
+- Workspaces live under `Library/Nebula/<job-id>`. Each build cleans its own directory.
+- Exclude scripts and proxy assets and fail on missing dependencies.
+- Package exact manifest filenames. Write comma-separated dependencies to `content.txt`.
+- Stage every selected build before creating a release. Stop on any failed upload.
 
 ### `AssetProxy` (`Shared/AssetProxy.cs`)
 
@@ -243,7 +233,7 @@ Fields:
 
 - `Id` — backend container ID (required for window to list proxy)
 - `InternalName` — UI label
-- `MetaData` — `List<KeyValueEntry>` with `Key` and `Vale` (**typo preserved in API**)
+- `MetaData` — `List<KeyValueEntry>` with `Key` and `Value` (serialized property `Vale` retained)
 - `Dependencies` — other bundle names to build and list in `content.txt`
 
 ---
@@ -290,12 +280,13 @@ The development project keeps the scene in `Assets/Core/Samples/MainSample/`. Th
 
 ```csharp
 _assetsManager = new AssetsManager(settings);
-await _assetsManager.Init();
-if (!_assetsManager.IsAuthenticated) { /* show login */ }
-await _assetsManager.Fetch();
+await _assetsManager.InitAsync();
+if (!_assetsManager.IsAuthenticated) { /* show login */ return; }
+var fetched = await _assetsManager.FetchAsync();
+if (!fetched.IsSuccess) return;
 // UI binds to LocalAssets, UpdateableAssets, AvailableRemoteAssets
-await _assetsManager.DownloadAsset(assetDto);
-await _assetsManager.LoadAndInstantiateAll(asset);
+var download = await _assetsManager.DownloadAssetAsync(assetDto);
+if (download.IsSuccess) await _assetsManager.LoadAndInstantiateAll(download.Content);
 ```
 
 `AssetsManager` is **not** a singleton — the host app owns the instance lifetime.
@@ -340,21 +331,9 @@ The SDK exposes `Task` APIs and awaits Unity operations directly. Editor and run
 
 ### Add a new player platform for downloads
 
-1. Extend `DownloadAsset` in `AssetsManager.cs` to resolve `PackageDto` by `Application.platform`.
-2. Reuse or extract `NeutralTargetPlatform` logic from `AssetsManagerWindow.cs`.
-3. Document the platform string contract (must match backend / upload side).
-
-### Add a new publish target in Editor
-
-1. Add a toggle in `AssetsManagerWindow.uxml` and bind it in `AssetsManagerWindow.CreateGUI`.
-2. Add branch in `StartBuildProcessForProxy` calling `CreateBuild` + `UploadBuild`.
-3. Add case in `NeutralTargetPlatform`.
-
-### Fix domain reload losing build/upload progress
-
-1. Before `BuildPipeline.BuildAssetBundles`, serialize state to `SessionState` (preferred over `EditorPrefs` for transient build session data).
-2. Restore in `OnEnable` / `ShowWindow` and resume upload if needed.
-3. Clear `SessionState` on successful completion.
+1. Add the target to `NebulaPackageBuilder.GetPlatform` and to `AssetsManager.DefaultPlatform` for Editor preview.
+2. Add a toggle in `AssetsManagerWindow.uxml`, bind it in `CreateGUI` and include it in `Publish`.
+3. Test the platform string against the backend contract in `Nebula.Tests`.
 
 ### Expose runtime API to game code
 
@@ -376,12 +355,12 @@ var response = await client.CreateNewContainer(new CreateContainerDto { Name = "
 
 | Issue | Location | Notes |
 |-------|----------|-------|
-| iOS-only download | `AssetsManager.DownloadAsset` | See platform table above |
-| `Vale` typo | `AssetProxy.KeyValueEntry` | Serialized assets may depend on field name |
-| Sub-bundle unload | `UnloadAsset` / `UnloadAssetBundle` | Sub-bundles keyed differently; unload check uses `assetBundle.name` |
-| `Sync()` removes from wrong list | `AssetsManager.Sync` | Successful updates call `_availableRemoteAssets.Remove` instead of `_updateableAssets` — behavioral bug |
-| Domain reload | `AssetsManagerWindow` | Build step resets EditorWindow state |
-| `LoadedAssetBundle` property name | `AssetsManager` | Singular name, returns list |
+| Serialized spelling | `AssetProxy.KeyValueEntry` | Use `Value` while keeping the serialized `Vale` property |
+| Interrupted POST | `AssetsManagerWindow` | Check the backend for a partial release before retrying |
+| Shared cache | `AssetsManager` | Operations are serialized within one instance only |
+| Legacy aliases | Runtime and Editor | Prefer `LoadedAssets` and `GetAllContainers()` in new code |
+
+Regression coverage includes platform selection, pending list cleanup, failed fetches, dependency unloading, cache rollback and local packaging. Keep these cases covered when changing the API.
 
 When fixing behavioral bugs, add a brief comment in commit/PR and update this section.
 
@@ -389,7 +368,9 @@ When fixing behavioral bugs, add a brief comment in commit/PR and update this se
 
 ## Testing
 
-There is no automated test assembly in the package. Validation approach:
+The development project has an Edit Mode assembly at `Assets/Tests/Editor/Nebula.Tests.asmdef`. Run `unity command test run --mode editor --filter Nebula.Tests --filter-type Assembly --include-explicit true --async-tests true`, then poll `unity command test status --id <operation-id>`. The explicit round trip uses an installed active target. See README for the offline test scope.
+
+Manual integration checks with an authorized backend:
 
 1. Open sample scene after importing Main Sample.
 2. Configure `Nebula Settings` asset with a reachable endpoint.
@@ -413,9 +394,9 @@ For CI, Unity batchmode builds are possible but not configured in this repo.
 | Need to… | Open |
 |----------|------|
 | Change runtime sync/load behavior | `Runtime/AssetsManager.cs` |
-| Change local storage | `Runtime/Misc/AssetManagementUtils.cs` |
+| Change local storage | `Runtime/Misc/AssetCache.cs`, `Runtime/Misc/AssetManagementUtils.cs` |
 | Change runtime HTTP | `Runtime/API/AssetsWebService.cs` |
-| Change publish/build/upload | `Editor/AssetsManagerWindow.cs` |
+| Change publish/build/upload | `Editor/AssetsManagerWindow.cs`, `Editor/NebulaPackageBuilder.cs` |
 | Change management HTTP | `Editor/API/ManagementWebService.cs` |
 | Change endpoint config | `Shared/NebulaSettings.cs` |
 | Change bundle folder mapping | `Shared/AssetProxy.cs` |

@@ -1,8 +1,7 @@
+using System;
 using System.IO;
-using System.IO.Compression;
 using System.Threading.Tasks;
 using Nebula.Shared.API;
-using Newtonsoft.Json;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -10,167 +9,64 @@ namespace Nebula.Runtime.Misc
 {
     public static class AssetManagementUtils
     {
-        private static bool _didGetAssetBundlePath;
-        private static string _assetBundlePath;
-    
-        /// <summary>
-        /// Get the root patch to the local asset containers for the current environment
-        /// </summary>
-        public static string GetAssetsContainerPath()
-        {
-            if (!_didGetAssetBundlePath)
-            {
-                _assetBundlePath = Path.Combine(Application.isEditor 
-                    ? Application.dataPath.Replace("Assets", string.Empty) 
-                    : Application.persistentDataPath, "AssetContainers");
-                
-                _didGetAssetBundlePath = true;
-            }
+        internal static AssetCache Cache => new(GetAssetsContainerPath());
 
-            return _assetBundlePath;
-        }
-    
-        /// <summary>
-        /// Init the local storage folder on where to store and save asset containers
-        /// </summary>
-        public static async Task InitAssetContainersDirectory()
-        {
-            var path = GetAssetsContainerPath();
-            if (!Directory.Exists(path))
-            {
-                Directory.CreateDirectory(path);
-                var index = new AssetsIndex();
-                await StoreAssetsIndex(index);
-            }
-        }
-        
-        /// <summary>
-        /// Init the local storage folder on where to store and save asset containers
-        /// </summary>
+        public static string GetAssetsContainerPath() => Path.Combine(
+            Application.isEditor ? Path.GetDirectoryName(Application.dataPath) : Application.persistentDataPath,
+            "AssetContainers");
+
+        public static Task InitAssetContainersDirectory() => Cache.Initialize();
+
         public static async Task ClearAllAssets()
         {
-            var path = GetAssetsContainerPath();
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path, true);
-            }
-            await InitAssetContainersDirectory();
+            var cache = Cache;
+            if (Directory.Exists(cache.Root)) Directory.Delete(cache.Root, true);
+            await cache.Initialize();
         }
 
-        /// <summary>
-        /// Load an AssetBundle from the local storage
-        /// </summary>
-        /// <param name="assetId">Id of the asset</param>
-        public static AssetBundle LoadBundle(string assetId)
-        {
-            return AssetBundle.LoadFromFile(Path.Combine(GetAssetsContainerPath(), assetId));
-        }
+        public static AssetBundle LoadBundle(string assetId) => AssetBundle.LoadFromFile(Cache.BundlePath(assetId));
 
-        /// <summary>
-        /// Load an AssetBundle from the local storage async
-        /// </summary>
-        /// <param name="assetId">Id of the asset</param>
-        /// <param name="assetBundleName">Optional for assetBundleName, default uses assetId</param>
-        public static async Task<AssetBundle> LoadBundleAsync(string assetId, string assetBundleName = null)
+        public static Task<AssetBundle> LoadBundleAsync(string assetId, string assetBundleName = null) =>
+            LoadFile(Cache.BundlePath(assetId, string.IsNullOrEmpty(assetBundleName) ? null : assetBundleName));
+
+        internal static async Task<AssetBundle> LoadFile(string path)
         {
-            var bundleName = string.IsNullOrEmpty(assetBundleName) ? assetId : assetBundleName;
-            var request = AssetBundle.LoadFromFileAsync(Path.Combine(GetAssetsContainerPath(), assetId, bundleName));
+            if (!File.Exists(path)) throw new FileNotFoundException("Missing AssetBundle.", path);
+            var request = AssetBundle.LoadFromFileAsync(path);
             await request;
-            return request.assetBundle;
-        }
-        
-        /// <summary>
-        /// Locally store the AssetsIndex
-        /// </summary>
-        public static async Task StoreAssetsIndex(AssetsIndex index)
-        {
-            var path = Path.Combine(GetAssetsContainerPath(), "index.json");
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-
-            var json = JsonConvert.SerializeObject(index, Formatting.Indented);
-            await File.WriteAllTextAsync(path, json);
+            return request.assetBundle ? request.assetBundle :
+                throw new InvalidDataException($"Unity could not load bundle '{Path.GetFileName(path)}'.");
         }
 
-        /// <summary>
-        /// Load the local AssetsIndex
-        /// </summary>
-        public static async Task<AssetsIndex> LoadAssetsIndex()
-        {
-            var path = Path.Combine(GetAssetsContainerPath(), "index.json");
-            if (!File.Exists(path))
-            {
-                return new AssetsIndex();
-            }
+        public static Task StoreAssetsIndex(AssetsIndex index) => Cache.Store(index);
+        public static Task<AssetsIndex> LoadAssetsIndex() => Cache.Read();
+        public static void DeleteAsset(string assetId) => Cache.Delete(assetId);
 
-            var json = await File.ReadAllTextAsync(path);
-            return JsonConvert.DeserializeObject<AssetsIndex>(json);
-        }
-
-        /// <summary>
-        /// Download a remote asset and overwrite if locally already present 
-        /// </summary>
-        /// <param name="assetId">Id of the target asset</param>
-        /// <param name="blobUrl">Url to the asset</param>
-        /// <returns>Was download successful</returns>
         public static async Task<bool> DownloadAsset(string assetId, string blobUrl)
         {
-            var pathLocalDirectory = Path.Combine(GetAssetsContainerPath(), assetId);
-            if (!Directory.Exists(pathLocalDirectory))
+            var result = await DownloadFile(blobUrl);
+            if (!result.IsSuccess) return false;
+            try
             {
-                Directory.CreateDirectory(pathLocalDirectory);
+                await Cache.Install(assetId, result.Content);
+                return true;
             }
-            
-            Debug.Log($"Downloading [{assetId}] asset container release from {blobUrl}");
-            var downloadFileResponse = await DownloadFile(blobUrl);
-            if (!downloadFileResponse.IsSuccess)
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             {
-                Debug.LogError($"Could not load root asset container release from {blobUrl}");
+                Debug.LogError($"Cannot install bundle: {e.Message}");
                 return false;
             }
-
-            var pathDownloadZip = Path.Combine(pathLocalDirectory, "download.zip");
-            if (File.Exists(pathDownloadZip))
-            {
-                File.Delete(pathDownloadZip);
-            }
-            await File.WriteAllBytesAsync(pathDownloadZip, downloadFileResponse.Content);
-            
-            // Extract ZIP file and overwrite existing files
-            ZipFile.ExtractToDirectory(pathDownloadZip, pathLocalDirectory, overwriteFiles: true);
-
-            // Delete the ZIP file after extraction
-            File.Delete(pathDownloadZip);
-
-            return true;
-        }
-        
-        /// <summary>
-        /// Delete an asset 
-        /// </summary>
-        /// <param name="assetId">Id of the target asset</param>
-        public static void DeleteAsset(string assetId)
-        {
-            var pathLocalDirectory = Path.Combine(GetAssetsContainerPath(), assetId);
-            if (Directory.Exists(pathLocalDirectory))
-            {
-                Directory.Delete(pathLocalDirectory, true);
-            }
         }
 
-        /// <summary>
-        /// Download raw binary file from a resource
-        /// </summary>
-        /// <param name="url">url to load the resource from</param>
         public static async Task<WebResponse<byte[]>> DownloadFile(string url)
         {
             using var request = UnityWebRequest.Get(url);
             await request.SendWebRequest();
-            return request.result == UnityWebRequest.Result.Success
+            var result = request.result == UnityWebRequest.Result.Success
                 ? WebResponse<byte[]>.Success(request.downloadHandler.data)
                 : WebResponse<byte[]>.Failed(request.error);
+            result.StatusCode = request.responseCode;
+            return result;
         }
     }
 }

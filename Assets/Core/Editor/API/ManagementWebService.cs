@@ -3,7 +3,6 @@ using System.Threading.Tasks;
 using Nebula.Editor.API.Dtos.Requests;
 using Nebula.Editor.API.Dtos.Responses;
 using Nebula.Shared.API;
-using Newtonsoft.Json;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -20,7 +19,9 @@ namespace Nebula.Editor.API
             _endpoint = baseUrl.TrimEnd('/') + "/manage";
         }
 
-        public Task<WebResponse<List<AssetContainerDto>>> GetAllContainer()
+        public Task<WebResponse<List<AssetContainerDto>>> GetAllContainer() => GetAllContainers();
+
+        public Task<WebResponse<List<AssetContainerDto>>> GetAllContainers()
         {
             var request = UnityWebRequest.Get($"{_endpoint}/container");
             return NebulaHttp.Send<List<AssetContainerDto>>(request, _apiKey);
@@ -94,7 +95,9 @@ namespace Nebula.Editor.API
         public Task<WebResponse> UpdateContainerAccessGroups(string containerId, UpdateContainerAccessGroupsDto dto)
         {
             var form = new WWWForm();
-            form.AddField(nameof(dto.AccessGroups), JsonConvert.SerializeObject(dto.AccessGroups));
+            // ASP.NET Core binds a form collection from repeated keys.
+            foreach (var group in dto.AccessGroups)
+                form.AddField(nameof(dto.AccessGroups), group);
             var request = UnityWebRequest.Post($"{_endpoint}/container/{containerId}/access", form);
             return NebulaHttp.Send(request, _apiKey);
         }

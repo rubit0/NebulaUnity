@@ -9,6 +9,10 @@ namespace Nebula.Runtime
         /// Id of this asset
         /// </summary>
         public string Id { get; set; }
+
+        /// <summary>Package platform. Legacy cache entries were always iOS.</summary>
+        public string Platform { get; set; }
+
         /// <summary>
         /// Internal name of this container
         /// </summary>

@@ -19,11 +19,14 @@ namespace Nebula.Shared
             public string Key { get; set; }
             [field: SerializeField]
             public string Vale { get; set; }
+
+            // Keep the original backing field for existing Unity assets.
+            public string Value { get => Vale; set => Vale = value; }
         }
 
         [field: SerializeField]
-        public List<KeyValueEntry> MetaData { get; set; }
+        public List<KeyValueEntry> MetaData { get; set; } = new();
         [field: SerializeField]
-        public List<string> Dependencies { get; set; }
+        public List<string> Dependencies { get; set; } = new();
     }
 }

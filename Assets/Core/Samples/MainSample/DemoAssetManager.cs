@@ -74,7 +74,7 @@ namespace Nebula.Sample.Demo
         private void BindRow(VisualElement row, int index)
         {
             var bundle = _bundles[index];
-            ((Label)row[0]).text = bundle.Local?.Name ?? bundle.Remote.Name;
+            ((Label)row[0]).text = bundle.Local?.Name ?? bundle.Remote?.Name ?? bundle.Local?.Id ?? bundle.Remote?.Id;
             ((Label)row[1]).text = bundle.State;
         }
 
@@ -83,11 +83,9 @@ namespace Nebula.Sample.Demo
         private async Task Initialize()
         {
             _manager = new AssetsManager(settings);
-            await _manager.Init();
+            await _manager.InitAsync();
             _signedIn = _manager.IsAuthenticated;
-            if (!_signedIn) return;
-            if (_manager.LocalAssets.Count > 0) await _manager.Fetch();
-            Populate();
+            if (_signedIn) await Refresh();
         }
 
         private async Task Login()
@@ -99,15 +97,23 @@ namespace Nebula.Sample.Demo
                 _message = "Enter your email and password.";
                 return;
             }
-            _signedIn = await _manager.LoginUser(email, password.value);
+            var login = await _manager.LoginAsync(email, password.value);
+            _signedIn = login.IsSuccess;
             password.value = "";
             if (_signedIn) await Refresh();
-            else _message = "Sign-in failed. Check your credentials and connection.";
+            else _message = login.StatusCode == 401 ? "Check your email and password." : login.ErrorMessage;
         }
 
         private async Task Refresh()
         {
-            await _manager.Fetch();
+            var result = await _manager.FetchAsync();
+            if (result.StatusCode == 401)
+            {
+                _signedIn = false;
+                _message = "Session expired. Sign in again.";
+                return;
+            }
+            if (!result.IsSuccess) _message = result.ErrorMessage;
             Populate();
         }
 
@@ -131,19 +137,22 @@ namespace Nebula.Sample.Demo
                 await _manager.LoadAndInstantiateAll(bundle.Local);
                 return;
             }
-            if (!await _manager.DownloadAsset(bundle.Remote))
+            var result = await _manager.DownloadAssetAsync(bundle.Remote);
+            if (!result.IsSuccess)
             {
-                _message = "Download failed. Check the package for this platform.";
+                _message = result.ErrorMessage;
                 return;
             }
-            bundle.Local = _manager.LocalAssets.First(a => a.Id == bundle.Remote.Id);
+            bundle.Local = result.Content;
             bundle.Remote = null;
             if (this) _list.RefreshItems();
         }
 
+        private void OnDestroy() => _manager?.UnloadAll();
+
         private async Task Clear()
         {
-            AssetBundle.UnloadAllAssetBundles(true);
+            _manager.UnloadAll();
             await AssetManagementUtils.ClearAllAssets();
             await Initialize();
         }
@@ -187,8 +196,9 @@ namespace Nebula.Sample.Demo
         {
             var selected = _list.selectedItem as Bundle;
             var button = _root.Q<Button>("action");
-            button.text = selected?.Action ?? "Select a bundle";
-            button.SetEnabled(selected != null && !_busy);
+            var supported = selected?.Remote == null || _manager.ResolvePackage(selected.Remote).IsSuccess;
+            button.text = supported ? selected?.Action ?? "Select a bundle" : $"Unavailable for {_manager.PackagePlatform}";
+            button.SetEnabled(selected != null && supported && !_busy);
         }
     }
 }

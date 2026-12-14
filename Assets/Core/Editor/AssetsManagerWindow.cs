@@ -2,12 +2,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Threading.Tasks;
 using Nebula.Editor.API;
 using Nebula.Editor.API.Dtos.Requests;
 using Nebula.Shared;
+using Newtonsoft.Json;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -26,16 +26,17 @@ namespace Nebula.Editor
         // Options
         private bool _buildForWeb;
         private bool _buildForIOS;
+        private bool _buildForAndroid;
         private bool _buildForVisionOS;
         private string _releaseNotes = "";
         
         // Status window
         private string _buildStatusMessage = "";
         private Label _activity;
-        private bool _isPerformingBuild;
+        [NonSerialized] private bool _isPerformingBuild;
         
         // Auth token 
-        private string _authToken = "";
+        [NonSerialized] private string _authToken = "";
         private bool _isEditingToken = false;
         
         [MenuItem("Nebula/Nebula Assets Manager")]
@@ -71,6 +72,7 @@ namespace Nebula.Editor
         private void UpdateStatus(string message)
         {
             _buildStatusMessage += $"> {message}\n";
+            SessionState.SetString(ActivityKey, _buildStatusMessage);
             if (_activity != null) _activity.text = _buildStatusMessage;
         }
 
@@ -82,6 +84,7 @@ namespace Nebula.Editor
             var path = Path.ChangeExtension(AssetDatabase.GetAssetPath(MonoScript.FromScriptableObject(this)), "uxml");
             AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(path).CloneTree(root);
             _activity = root.Q<Label>("activity");
+            _buildStatusMessage = SessionState.GetString(ActivityKey, "");
             _activity.text = _buildStatusMessage;
             root.Q<Button>("change").clicked += () => EditToken(true);
             root.Q<Button>("cancel").clicked += () => EditToken(false);
@@ -108,10 +111,23 @@ namespace Nebula.Editor
             notes.SetValueWithoutNotify(_releaseNotes);
             notes.RegisterValueChangedCallback(e => _releaseNotes = e.newValue);
             BindTarget("web", _buildForWeb, value => _buildForWeb = value);
+            BindTarget("android", _buildForAndroid, value => _buildForAndroid = value);
             BindTarget("ios", _buildForIOS, value => _buildForIOS = value);
             BindTarget("vision", _buildForVisionOS, value => _buildForVisionOS = value);
             root.Q<Button>("build").clicked += Publish;
             RefreshView();
+            var pending = SessionState.GetString(PendingKey, "");
+            if (pending.Length > 0 && !_isPerformingBuild)
+            {
+                _isPerformingBuild = true;
+                root.Q("publish").SetEnabled(false);
+                EditorApplication.delayCall += () =>
+                {
+                    if (!this || SessionState.GetString(PendingKey, "") != pending) return;
+                    SessionState.EraseString(PendingKey);
+                    ContinuePublish(JsonConvert.DeserializeObject<PublishJob>(pending));
+                };
+            }
         }
 
         private void BindTarget(string name, bool value, Action<bool> set)
@@ -155,233 +171,145 @@ namespace Nebula.Editor
             rootVisualElement.Q<Label>("id").text = valid
                 ? _proxies[_selectedProxyIndex].Id : "No proxies with a container ID found.";
             rootVisualElement.Q<Button>("build").SetEnabled(valid && !_isPerformingBuild &&
-                (_buildForWeb || _buildForIOS || _buildForVisionOS));
+                (_buildForWeb || _buildForIOS || _buildForVisionOS || _buildForAndroid));
         }
 
-        private async void Publish()
+        private const string PendingKey = "Nebula.PendingPublish";
+        private const string ActivityKey = "Nebula.PublishActivity";
+
+        // Only local build work is replayable. Never retry a POST with an unknown outcome.
+        private sealed class PublishJob
         {
-            if (_isPerformingBuild) return;
-            var form = rootVisualElement.Q("publish");
-            form.SetEnabled(false);
+            public string ProxyPath;
+            public string ContainerId;
+            public string Endpoint;
+            public string Notes;
+            public BuildTarget[] Targets;
+            public string JobId;
+            [JsonIgnore] public string Workspace => Path.Combine("Library", "Nebula", Guid.ParseExact(JobId, "N").ToString("N"));
+            public bool StartedPosting;
+            public string ReleaseId;
+
+            public string Archive(BuildTarget target) => Path.Combine(Workspace, target + ".zip");
+        }
+
+        private void Publish()
+        {
+            if (_isPerformingBuild || _selectedProxyIndex < 0) return;
+            var proxy = _proxies[_selectedProxyIndex];
+            var settings = AssetDatabase.FindAssets("t:NebulaSettings")
+                .Select(guid => AssetDatabase.LoadAssetAtPath<NebulaSettings>(AssetDatabase.GUIDToAssetPath(guid)))
+                .FirstOrDefault();
+            if (!settings || !Uri.TryCreate(settings.Endpoint, UriKind.Absolute, out var endpoint) ||
+                (endpoint.Scheme != Uri.UriSchemeHttps && endpoint.Scheme != Uri.UriSchemeHttp))
+            {
+                UpdateStatus("Configure an HTTP or HTTPS endpoint in Nebula Settings.");
+                return;
+            }
+            var targets = new List<BuildTarget>();
+            if (_buildForWeb) targets.Add(BuildTarget.WebGL);
+            if (_buildForAndroid) targets.Add(BuildTarget.Android);
+            if (_buildForIOS) targets.Add(BuildTarget.iOS);
+            if (_buildForVisionOS) targets.Add(BuildTarget.VisionOS);
+            if (targets.Count == 0) return;
+            _buildStatusMessage = "";
+            ContinuePublish(new PublishJob
+            {
+                ProxyPath = AssetDatabase.GetAssetPath(proxy),
+                ContainerId = proxy.Id,
+                Endpoint = settings.Endpoint,
+                Notes = _releaseNotes,
+                Targets = targets.ToArray(),
+                JobId = Guid.NewGuid().ToString("N")
+            });
+        }
+
+        private async void ContinuePublish(PublishJob job)
+        {
+            _isPerformingBuild = true;
+            rootVisualElement.Q("publish").SetEnabled(false);
+            // Closing and reopening a window in the same domain must never replay a live job.
+            void SaveForReload() => SessionState.SetString(PendingKey, JsonConvert.SerializeObject(job));
+            AssemblyReloadEvents.beforeAssemblyReload += SaveForReload;
             try
             {
-                await StartBuildProcessForProxy(_proxies[_selectedProxyIndex]);
+                if (job.StartedPosting)
+                {
+                    UpdateStatus($"Publish interrupted. Check container {job.ContainerId} and release {job.ReleaseId} before retrying.");
+                    return;
+                }
+                var proxy = AssetDatabase.LoadAssetAtPath<AssetProxy>(job.ProxyPath);
+                if (!proxy || proxy.Id != job.ContainerId || !PackageLayout.IsBundleName(job.ContainerId))
+                    throw new InvalidOperationException("Check the selected proxy and container ID.");
+                if (string.IsNullOrWhiteSpace(_authToken))
+                    throw new InvalidOperationException("Configure a management token.");
+                var client = new ManagementWebService(job.Endpoint, _authToken);
+                UpdateStatus($"Checking container {job.ContainerId}");
+                var container = await client.GetContainer(job.ContainerId);
+                if (!container.IsSuccess)
+                {
+                    UpdateStatus($"Cannot access the container: {container.ErrorMessage}");
+                    return;
+                }
+
+                foreach (var target in job.Targets)
+                {
+                    if (File.Exists(job.Archive(target))) continue;
+                    UpdateStatus($"Building {target}");
+                    NebulaPackageBuilder.Build(proxy, target, job.Archive(target));
+                }
+
+                // Yield to Unity after building so a pending domain reload can recover the staged zips.
+                await Task.Yield();
+                job.StartedPosting = true;
+                var release = await client.AddRelease(job.ContainerId, new UploadReleaseDto { Notes = job.Notes });
+                if (!release.IsSuccess || string.IsNullOrEmpty(release.Content?.Id))
+                {
+                    UpdateStatus($"Cannot create release: {release.ErrorMessage ?? "missing release ID"}");
+                    return;
+                }
+
+                job.ReleaseId = release.Content.Id;
+                UpdateStatus($"Created release {job.ReleaseId}");
+                foreach (var target in job.Targets)
+                {
+                    UpdateStatus($"Uploading {target}");
+                    var uploaded = await client.AppendPackage(job.ContainerId, job.ReleaseId, new UploadPackageDto
+                    {
+                        FileMain = await File.ReadAllBytesAsync(job.Archive(target)),
+                        PackagePlatform = NebulaPackageBuilder.GetPlatform(target).ToString()
+                    });
+                    if (!uploaded.IsSuccess)
+                    {
+                        UpdateStatus($"Upload failed for {target}: {uploaded.ErrorMessage}. Check release {job.ReleaseId}.");
+                        return;
+                    }
+                    UpdateStatus($"Uploaded {target}");
+                }
+                UpdateStatus($"Completed release {job.ReleaseId}");
             }
             catch (Exception error)
             {
-                UpdateStatus(error.Message);
+                UpdateStatus($"Publishing stopped: {error.Message}");
                 Debug.LogException(error);
             }
             finally
             {
+                AssemblyReloadEvents.beforeAssemblyReload -= SaveForReload;
                 _isPerformingBuild = false;
-                form.SetEnabled(true);
-            }
-        }
-
-        private async Task StartBuildProcessForProxy(AssetProxy proxy)
-        {
-            _isPerformingBuild = true;
-            UpdateStatus($"Creating new release for '{proxy.InternalName} {proxy.Id}'");
-            if (string.IsNullOrWhiteSpace(proxy.Id))
-            {
-                UpdateStatus($"Error - The asset container proxy '{proxy.InternalName}' has no Id assigned.");
-                _isPerformingBuild = false;
-                return;
-            }
-            
-            UpdateStatus($"Creating a new release for container '{proxy.InternalName} {proxy.Id}'.");
-            // Create release on this container
-            var appSettings = GetSettings();
-            var client = new ManagementWebService(appSettings.Endpoint, _authToken);
-            var assetContainer = await client.GetContainer(proxy.Id);
-            if (!assetContainer.IsSuccess)
-            {
-                UpdateStatus($"Error - Could not find asset container for id {proxy.Id}.\nError: {assetContainer.ErrorMessage}");
-                _isPerformingBuild = false;
-                return;
-            }
-            var releaseRequest = await client.AddRelease(proxy.Id, new UploadReleaseDto { Notes = _releaseNotes });
-            var targetReleaseId = releaseRequest.Content.Id;
-            UpdateStatus($"Created new release with Id {targetReleaseId}");
-            
-            // Assign bundle name to assets
-            var proxyPath = AssetDatabase.GetAssetPath(proxy);
-            var folderPath = Path.GetDirectoryName(proxyPath);
-                
-            var folderImporter = AssetImporter.GetAtPath(folderPath);
-            folderImporter.assetBundleName = proxy.Id;
-            folderImporter.SaveAndReimport();
-            AssetDatabase.Refresh();
-            
-            // Perform build
-            if (_buildForWeb)
-            {
-                var zipPath = CreateBuild(proxy, BuildTarget.WebGL);
-                await UploadBuild(client, proxy, targetReleaseId, zipPath, BuildTarget.WebGL);
-            }
-            if (_buildForIOS)
-            {
-                var zipPath = CreateBuild(proxy, BuildTarget.iOS);
-                await UploadBuild(client, proxy, targetReleaseId, zipPath, BuildTarget.iOS);
-            }
-            if (_buildForVisionOS)
-            {
-                var zipPath = CreateBuild(proxy, BuildTarget.VisionOS);
-                await UploadBuild(client, proxy, targetReleaseId, zipPath, BuildTarget.VisionOS);
-            }
-            
-            UpdateStatus($"Upload completed for '{proxy.InternalName} {proxy.Id}'.");
-            
-            // Clean up temp resources
-            AssetDatabase.RemoveAssetBundleName(proxy.Id, true);
-            var buildPath = Path.Combine(Application.dataPath.Replace("Assets", string.Empty), "AssetBuildTemp");
-            if (Directory.Exists(buildPath))
-            {
-                Directory.Delete(buildPath, true);
-            }
-            _isPerformingBuild = false;
-        }
-
-        private async Task UploadBuild(ManagementWebService client, AssetProxy proxy, string targetReleaseId, string pathToZip, BuildTarget buildTarget)
-        {
-            UpdateStatus($"Uploading asset build for {buildTarget} to release slot {targetReleaseId}");
-            var uploadResponse = await client.AppendPackage(proxy.Id, targetReleaseId, new UploadPackageDto
-            {
-                FileMain = await File.ReadAllBytesAsync(pathToZip),
-                PackagePlatform = NeutralTargetPlatform(buildTarget)
-            });
-            UpdateStatus(uploadResponse.IsSuccess
-                ? $"Uploaded assets for {buildTarget} successfully."
-                : $"Failed to upload assets for {buildTarget}, reason:\n{uploadResponse.ErrorMessage}");
-        }
-
-        private string CreateBuild(AssetProxy proxy, BuildTarget buildTarget)
-        {
-            UpdateStatus($"Performing asset build for {buildTarget}");
-            // Prepare empty build folder
-            var buildPath = Path.Combine(Application.dataPath.Replace("Assets", string.Empty), "AssetBuildTemp");
-            if (Directory.Exists(buildPath))
-            {
-                Directory.Delete(buildPath, true);
-            }
-            Directory.CreateDirectory(buildPath);
-            
-            // Collect dependencies from the proxy
-            var assetBundleBuilds = new List<AssetBundleBuild>();
-            
-            // Main bundle
-            assetBundleBuilds.Add(new AssetBundleBuild
-            {
-                assetBundleName = proxy.Id,
-                assetNames = AssetDatabase.GetAssetPathsFromAssetBundle(proxy.Id)
-                    .Where(path => !path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-                    .ToArray()
-            });
-            
-            // Dependencies
-            if (proxy.Dependencies.Count > 0)
-            {
-                foreach (var dependency in proxy.Dependencies)
+                if (this)
                 {
-                    // Only add if the dependency exists as an asset bundle
-                    var dependencyAssetPaths = AssetDatabase.GetAssetPathsFromAssetBundle(dependency)
-                        .Where(path => !path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-                        .ToArray();
-                    if (dependencyAssetPaths != null && dependencyAssetPaths.Length > 0)
-                    {
-                        assetBundleBuilds.Add(new AssetBundleBuild
-                        {
-                            assetBundleName = dependency,
-                            assetNames = dependencyAssetPaths
-                        });
-                        UpdateStatus($"Added dependency: {dependency}");
-                    }
-                    else
-                    {
-                        UpdateStatus($"Warning: Dependency '{dependency}' not found as an asset bundle.");
-                    }
+                    rootVisualElement.Q("publish")?.SetEnabled(true);
+                    if (rootVisualElement.Q("build") != null) UpdateSelection();
                 }
-            }
-            
-            // Perform build
-            var bundleManifest = BuildPipeline.BuildAssetBundles(buildPath, assetBundleBuilds.ToArray(), BuildAssetBundleOptions.None, buildTarget);
-            var containingBundles = bundleManifest.GetAllAssetBundles();
-            
-            // Get all required files and zip together
-            var filesToZip = new List<string>();
-            foreach (var buildFile in Directory.GetFiles(buildPath))
-            {
-                var fileNameWithoutExtension = Path.GetFileNameWithoutExtension(buildFile);
-                if (containingBundles.Any(bundleName => bundleName == fileNameWithoutExtension))
+                try
                 {
-                    filesToZip.Add(buildFile);
-                    Debug.Log(buildFile);
+                    if (Directory.Exists(job.Workspace)) Directory.Delete(job.Workspace, true);
                 }
-            }
-            
-            // Create content.txt with dependencies
-            if (proxy.Dependencies.Count > 0)
-            {
-                var contentFilePath = Path.Combine(buildPath, "content.txt");
-                var dependencies = proxy.Dependencies != null ? string.Join(",", proxy.Dependencies) : "";
-                File.WriteAllText(contentFilePath, dependencies);
-                filesToZip.Add(contentFilePath);
-                UpdateStatus("Added content.txt with dependencies list");
-            }
-            
-            var zipPath = Path.Combine(buildPath, $"Assets.zip");
-            using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
-            {
-                foreach (var file in filesToZip)
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    var fileName = Path.GetFileName(file);
-                    zip.CreateEntryFromFile(file, fileName);
+                    UpdateStatus($"Could not remove temporary packages: {e.Message}");
                 }
-            }
-            
-            UpdateStatus($"Build completed for {buildTarget} and zip stored at {zipPath}");
-            return zipPath;
-        }
-        
-        private static List<AssetProxy> GetProxies()
-        {
-            var proxies = new List<AssetProxy>();
-            var assets = AssetDatabase.FindAssets($"t:{typeof(AssetProxy)}");
-            foreach (var asset in assets)
-            {
-                var proxy = AssetDatabase.LoadAssetAtPath<AssetProxy>(AssetDatabase.GUIDToAssetPath(asset));
-                proxies.Add(proxy);
-            }
-
-            return proxies;
-        }
-        
-        private static NebulaSettings GetSettings()
-        {
-            var assets = AssetDatabase.FindAssets($"t:{typeof(NebulaSettings)}");
-            if (!assets.Any())
-            {
-                return null;
-            }
-
-            return AssetDatabase.LoadAssetAtPath<NebulaSettings>(AssetDatabase.GUIDToAssetPath(assets[0]));
-        }
-
-        private static string NeutralTargetPlatform(BuildTarget target)
-        {
-            switch (target)
-            {
-                case BuildTarget.iOS:
-                    return RuntimePlatform.IPhonePlayer.ToString();
-                case BuildTarget.Android:
-                    return RuntimePlatform.Android.ToString();
-                case BuildTarget.WebGL:
-                    return RuntimePlatform.WebGLPlayer.ToString();
-                case BuildTarget.VisionOS:
-                    return RuntimePlatform.VisionOS.ToString();
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(target), target, "unsupported target");
             }
         }
     }

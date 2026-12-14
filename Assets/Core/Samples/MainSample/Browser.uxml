@@ -22,7 +22,7 @@
                     <ui:Button name="action" text="Select a bundle" class="primary grow" />
                 </ui:VisualElement>
             </ui:VisualElement>
-            <ui:Label name="status" text="Opening library…" />
+            <ui:Label name="status" enable-rich-text="false" text="Opening library…" />
         </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

@@ -2,391 +2,370 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Nebula.Runtime.API;
 using Nebula.Runtime.API.Dtos;
 using Nebula.Runtime.Misc;
 using Nebula.Shared;
+using Nebula.Shared.API;
+using Nebula.Shared.API.Dtos;
 using UnityEngine;
 
 namespace Nebula.Runtime
 {
+    /// <summary>Owns one catalog, its cache and loaded bundles. Call from the Unity main thread.</summary>
     public class AssetsManager
     {
-        public bool IsAuthenticated => _assetsWebservice?.IsAuthenticated ?? false;
-        
-        public IReadOnlyList<Asset> LoadedAssetBundle => _loadedAssetBundlesDictionary.Values.Select(v => v.Item1).ToList();
-        public IReadOnlyList<Asset> LocalAssets => _assetsIndex.Assets;
-        public IReadOnlyList<AssetDto> AvailableRemoteAssets => _availableRemoteAssets;
-        public IReadOnlyList<AssetDto> UpdateableAssets => _updateableAssets;
+        private readonly AssetCache _cache;
+        private readonly AssetsWebservice _client;
+        private readonly Func<Task<WebResponse<List<AssetDto>>>> _fetch;
+        private readonly Func<string, Task<WebResponse<byte[]>>> _download;
+        private readonly SemaphoreSlim _operations = new(1, 1);
+        private readonly Dictionary<string, LoadedBundle> _loaded = new();
+        private readonly List<AssetDto> _available = new();
+        private readonly List<AssetDto> _updates = new();
+        private AssetsIndex _index = new();
+        private Task _initialization;
+        private int _session;
 
-        private readonly Dictionary<string, Tuple<Asset, AssetBundle>> _loadedAssetBundlesDictionary = new ();
-        private readonly Dictionary<string, List<AssetBundle>> _loadedSubAssetBundlesDictionary = new ();
-        private readonly List<AssetDto> _availableRemoteAssets = new();
-        private readonly List<AssetDto> _updateableAssets = new();
-        private readonly NebulaSettings _settings;
-        private AssetsIndex _assetsIndex;
-        private AssetsWebservice _assetsWebservice;
-        private bool _didInit;
+        public bool IsInitialized { get; private set; }
+        public bool IsAuthenticated => _client.IsAuthenticated;
+        public RuntimePlatform PackagePlatform { get; }
+        public IReadOnlyList<Asset> LoadedAssets => _loaded.Values.Select(b => b.Asset).ToList();
+        public IReadOnlyList<Asset> LoadedAssetBundle => LoadedAssets;
+        public IReadOnlyList<Asset> LocalAssets => _index.Assets;
+        public IReadOnlyList<AssetDto> AvailableRemoteAssets => _available;
+        public IReadOnlyList<AssetDto> UpdateableAssets => _updates;
 
-        public AssetsManager(NebulaSettings settings)
+        public AssetsManager(NebulaSettings settings) : this(settings, DefaultPlatform()) { }
+
+        /// <summary>Override the package platform, for example when previewing a player build in the Editor.</summary>
+        public AssetsManager(NebulaSettings settings, RuntimePlatform packagePlatform)
+            : this(settings, packagePlatform, AssetManagementUtils.Cache, null, null) { }
+
+        internal AssetsManager(NebulaSettings settings, RuntimePlatform platform, AssetCache cache,
+            Func<Task<WebResponse<List<AssetDto>>>> fetch, Func<string, Task<WebResponse<byte[]>>> download)
         {
-            _settings = settings;
-        }
-    
-        /// <summary>
-        /// Init the asset manager.
-        /// </summary>
-        public async Task Init()
-        {
-            if (_didInit)
-            {
-                return;
-            }
-            _didInit = true;
-            
-            // Check if it is first run
-            await AssetManagementUtils.InitAssetContainersDirectory();
-            _assetsIndex = await AssetManagementUtils.LoadAssetsIndex();
-            
-            // Check if user needs to be authenticated
-            _assetsWebservice = new AssetsWebservice(_settings.Endpoint);
-            if (!_assetsWebservice.IsAuthenticated)
-            {
-                return;
-            }
-            
-            if (_assetsIndex.Assets.Count == 0)
-            {
-                Debug.Log("AssetBundles directory is empty, performing initial fetch from backend.");
-                await Fetch();
-            }
+            if (!settings) throw new ArgumentNullException(nameof(settings));
+            if (!Uri.TryCreate(settings.Endpoint, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+                throw new ArgumentException("NebulaSettings.Endpoint must be an absolute HTTP or HTTPS URL.", nameof(settings));
+            _client = new AssetsWebservice(settings.Endpoint);
+            _cache = cache;
+            _fetch = fetch ?? _client.GetAllAssets;
+            _download = download ?? AssetManagementUtils.DownloadFile;
+            PackagePlatform = platform;
         }
 
-        /// <summary>
-        /// Login user to access web resources.
-        /// Auth token will be automatically stored.
-        /// </summary>
-        /// <param name="email">email of the user</param>
-        /// <param name="password">password of the user</param>
-        /// <returns>Login success</returns>
-        public async Task<bool> LoginUser(string email, string password)
+        private static RuntimePlatform DefaultPlatform()
         {
-            var response = await _assetsWebservice.Login(new LoginDto
-            {
-                Email = email,
-                Password = password
-            });
-            
-            return response.IsSuccess;
+#if UNITY_EDITOR && UNITY_IOS
+            return RuntimePlatform.IPhonePlayer;
+#elif UNITY_EDITOR && UNITY_ANDROID
+            return RuntimePlatform.Android;
+#elif UNITY_EDITOR && UNITY_WEBGL
+            return RuntimePlatform.WebGLPlayer;
+#elif UNITY_EDITOR && UNITY_VISIONOS
+            return RuntimePlatform.VisionOS;
+#else
+            return Application.platform;
+#endif
         }
-        
-        /// <summary>
-        /// Directly authenticate via a durable authtoken.
-        /// </summary>
-        /// <param name="authToken">Authtoken from backend</param>
+
+        /// <summary>Initialize local storage and retain the original first-run auto-fetch behavior.</summary>
+        public Task Init() => InitAsync(true);
+
+        /// <summary>Initialize once. By default network access is deferred until FetchAsync or SyncAsync.</summary>
+        public Task InitAsync(bool fetchIfEmpty = false)
+        {
+            if (_initialization == null || _initialization.IsFaulted || _initialization.IsCanceled)
+                _initialization = Initialize(fetchIfEmpty);
+            return _initialization;
+        }
+
+        private async Task Initialize(bool fetchIfEmpty)
+        {
+            await _cache.Initialize();
+            _index = await _cache.Read();
+            if (fetchIfEmpty && IsAuthenticated && _index.Assets.Count == 0)
+                LogFailure(await FetchCore());
+            IsInitialized = true;
+        }
+
+        private void RequireInit()
+        {
+            if (!IsInitialized)
+                throw new InvalidOperationException("Await AssetsManager.InitAsync() or Init() first.");
+        }
+
+        private async Task<T> Serialized<T>(Func<Task<T>> operation)
+        {
+            RequireInit();
+            await _operations.WaitAsync();
+            try { return await operation(); }
+            finally { _operations.Release(); }
+        }
+
+        public async Task<bool> LoginUser(string email, string password) =>
+            (await LoginAsync(email, password)).IsSuccess;
+
+        /// <summary>Sign in and persist the token. The result exposes the HTTP status without returning credentials.</summary>
+        public async Task<WebResponse> LoginAsync(string email, string password)
+        {
+            RequireInit();
+            var response = await _client.Login(new LoginDto { Email = email, Password = password });
+            if (response.IsSuccess) ResetCatalog();
+            return new WebResponse
+            {
+                IsSuccess = response.IsSuccess, ErrorMessage = response.ErrorMessage, StatusCode = response.StatusCode
+            };
+        }
+
         public void LoginUser(string authToken)
         {
-            _assetsWebservice.OverrideAuthToken(authToken);
+            RequireInit();
+            _client.OverrideAuthToken(authToken);
+            ResetCatalog();
         }
 
-        /// <summary>
-        /// Logout the user.
-        /// Local auth token will be deleted.
-        /// </summary>
         public void LogoutUser()
         {
-            _assetsWebservice.Logout();
+            RequireInit();
+            _client.Logout();
+            ResetCatalog();
         }
-        
-        /// <summary>
-        /// Fetch info about available new assets and updates.
-        /// </summary>
-        public async Task Fetch()
+
+        private void ResetCatalog()
         {
-            Debug.Log("Performing fetching assets data from backend");
-            if (!_assetsWebservice.IsAuthenticated)
-            {
-                Debug.Log("Abort fetching - user is not authenticated.");
-                return;
-            }
-            
-            // Fetch asset containers details
-            Debug.Log("Fetching remote assets container data");
-            var containerResponse = await _assetsWebservice.GetAllAssets();
-            if (!containerResponse.IsSuccess)
-            {
-                Debug.LogError($"Could not fetch containers data from backend: {containerResponse.ErrorMessage}");
-                return;
-            }
-            var assetsFromBackend = containerResponse.Content;
-
-            // Clear previous lists
-            _availableRemoteAssets.Clear();
-            _updateableAssets.Clear();
-
-            // Track which local assets are still available in backend
-            var localAssetsToKeep = new List<string>();
-            
-            foreach (var assetFromBackend in assetsFromBackend)
-            {
-                var localAssetContainer =
-                    _assetsIndex.Assets
-                        .SingleOrDefault(ac => ac.Id == assetFromBackend.Id);
-                if (localAssetContainer == null)
-                {
-                    if (_availableRemoteAssets.All(a => assetFromBackend.Id != a.Id))
-                    {
-                        _availableRemoteAssets.Add(assetFromBackend);
-                    }
-                }
-                else
-                {
-                    localAssetsToKeep.Add(localAssetContainer.Id);
-                    if (assetFromBackend.Timestamp > localAssetContainer.Timestamp)
-                    {
-                        _updateableAssets.Add(assetFromBackend);
-                    }
-                }
-            }
-
-            // Remove local assets that are no longer available in backend
-            var assetsToRemove = _assetsIndex.Assets
-                .Where(asset => !localAssetsToKeep.Contains(asset.Id))
-                .ToList();
-            foreach (var assetToRemove in assetsToRemove)
-            {
-                Debug.Log($"Removing obsolete local asset: {assetToRemove.Id}");
-                _assetsIndex.Assets.Remove(assetToRemove);
-                
-                // Unload if currently loaded
-                if (_loadedAssetBundlesDictionary.TryGetValue(assetToRemove.Id, out var loadedBundle))
-                {
-                    UnloadAsset(loadedBundle.Item1);
-                }
-                
-                // Delete local files
-                AssetManagementUtils.DeleteAsset(assetToRemove.Id);
-            }
-            
-            // Update local index
-            await AssetManagementUtils.StoreAssetsIndex(_assetsIndex);
-
-            Debug.Log("Fetch completed");
+            _session++;
+            _available.Clear();
+            _updates.Clear();
         }
-        
-        /// <summary>
-        /// This will perform a complete data sync with the backend.
-        /// </summary>
+
+        public bool TryGetLocalAsset(string id, out Asset asset)
+        {
+            asset = _index.Assets.FirstOrDefault(a => a.Id == id);
+            return asset != null;
+        }
+
+        private static void LogFailure(WebResponse result)
+        {
+            if (!result.IsSuccess) Debug.LogError(result.ErrorMessage);
+        }
+
+        public async Task Fetch() => LogFailure(await FetchAsync());
+
+        /// <summary>Refresh the diff. A failed request never authorizes pruning the cache.</summary>
+        public Task<WebResponse> FetchAsync() => Serialized(FetchCore);
+
+        private async Task<WebResponse> FetchCore()
+        {
+            if (!IsAuthenticated) return WebResponse.Failed("Sign in before fetching assets.");
+            var session = _session;
+            var response = await _fetch();
+            if (session != _session) return WebResponse.Failed("Authentication changed during fetch.");
+            if (!response.IsSuccess)
+            {
+                if (response.StatusCode == 401)
+                {
+                    _client.OverrideAuthToken(null);
+                    ResetCatalog();
+                }
+                return new WebResponse
+                {
+                    ErrorMessage = response.ErrorMessage ?? "Cannot fetch assets.", StatusCode = response.StatusCode
+                };
+            }
+
+            var remote = response.Content;
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (remote == null || remote.Any(a => !PackageLayout.IsBundleName(a?.Id) || !ids.Add(a.Id)))
+                return WebResponse.Failed("The catalog contains missing, invalid or duplicate container IDs.");
+
+            var local = _index.Assets.ToDictionary(a => a.Id, StringComparer.OrdinalIgnoreCase);
+            var obsolete = local.Values.Where(a => !ids.Contains(a.Id)).ToList();
+            var available = new List<AssetDto>();
+            var updates = new List<AssetDto>();
+            foreach (var dto in remote)
+            {
+                if (!local.TryGetValue(dto.Id, out var asset))
+                    available.Add(dto);
+                else if (asset.Id != dto.Id)
+                    return WebResponse.Failed("Container ID changed case: " + dto.Id);
+                else if (dto.Timestamp > asset.Timestamp || dto.Version != asset.Version ||
+                         asset.Platform != PackagePlatform.ToString() || !_cache.HasPackage(asset.Id))
+                    updates.Add(dto);
+            }
+
+            if (obsolete.Count > 0)
+            {
+                try
+                {
+                    var next = new AssetsIndex { Assets = local.Values.Where(a => ids.Contains(a.Id)).ToList() };
+                    foreach (var asset in obsolete) UnloadAsset(asset);
+                    await _cache.Prune(obsolete, next);
+                    _index.Assets.RemoveAll(a => !ids.Contains(a.Id));
+                }
+                catch (Exception e) when (IsStorageError(e))
+                {
+                    return WebResponse.Failed("Cannot prune the cache: " + e.Message);
+                }
+            }
+
+            if (session != _session) return WebResponse.Failed("Authentication changed during fetch.");
+            _available.Clear();
+            _available.AddRange(available);
+            _updates.Clear();
+            _updates.AddRange(updates);
+            return new WebResponse { IsSuccess = true, StatusCode = response.StatusCode };
+        }
+
         public async Task Sync()
         {
-            if (!_didInit)
+            var result = await SyncAsync();
+            if (result.FetchError != null) Debug.LogError(result.FetchError);
+            foreach (var failure in result.Failures) Debug.LogError($"{failure.Key}: {failure.Value}");
+        }
+
+        /// <summary>Fetch once, then attempt each pending package once. Failed items remain pending.</summary>
+        public Task<SyncResult> SyncAsync() => Serialized(async () =>
+        {
+            var result = new SyncResult();
+            var fetch = await FetchCore();
+            if (!fetch.IsSuccess)
             {
-                throw new Exception("You must init before initiating a sync");
+                result.FetchError = fetch.ErrorMessage;
+                return result;
             }
-            
-            Debug.Log("Starting sync with backend.");
-            await Fetch();
-            
-            // Download all new assets
-            foreach (var remoteAsset in _availableRemoteAssets.ToList())
+
+            var session = _session;
+            foreach (var dto in _available.Concat(_updates).ToArray())
             {
-                var success = await DownloadAsset(remoteAsset);
-                if (success)
+                if (session != _session)
                 {
-                    _availableRemoteAssets.Remove(remoteAsset);
+                    result.FetchError = "Authentication changed during sync.";
+                    break;
                 }
+                result.Record(dto.Id, await DownloadCore(dto));
             }
-            
-            // Update all assets
-            foreach (var remoteAsset in _updateableAssets)
-            {
-                var success = await DownloadAsset(remoteAsset);
-                if (success)
-                {
-                    _availableRemoteAssets.Remove(remoteAsset);
-                }
-            }
-            
-            Debug.Log("Sync from backend completed");
-        }
+            return result;
+        });
 
-        /// <summary>
-        /// Load an asset with its dependencies.
-        /// </summary>
-        /// <param name="asset">Name of the asset to load.</param>
-        /// <returns>The activated/loaded AssetBundle</returns>
-        public async Task<AssetBundle> LoadAsset(Asset asset)
-        {
-            if (_loadedAssetBundlesDictionary.TryGetValue(asset.Id, out var assetBundle))
-            {
-                return assetBundle.Item2;
-            }
-        
-            // Load bundle
-            var bundle = await AssetManagementUtils.LoadBundleAsync(asset.Id);
-            _loadedAssetBundlesDictionary.Add(asset.Id, new Tuple<Asset, AssetBundle>(asset, bundle));
-            
-            // Check for dependencies included in package
-            var contentFilePath = Path.Combine(AssetManagementUtils.GetAssetsContainerPath(), asset.Id, "content.txt");
-            if (!File.Exists(contentFilePath))
-            {
-                return bundle;
-            }
-            
-            // Read dependency content
-            var content = await File.ReadAllTextAsync(contentFilePath);
-            if (string.IsNullOrEmpty(content))
-            {
-                return bundle;
-            }
-            var dependencies = content.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-            var loadedSubBundles = new List<AssetBundle>();
-            foreach (var dependency in dependencies)
-            {
-                // Load dependency asset bundle
-                // Todo handle to unload it when root asset is unloaded
-                Debug.Log("Loading sub asset bundle: " + dependency);
-                var subBundle = await AssetManagementUtils.LoadBundleAsync(asset.Id, dependency);
-                loadedSubBundles.Add(subBundle);
-            }
-            
-            _loadedSubAssetBundlesDictionary.Add(asset.Id, loadedSubBundles);
-            
-            return bundle;
-        }
-        
-        /// <summary>
-        /// Load an asset as an asset bundle and instantiate all containing GameObjects async
-        /// </summary>
-        /// <param name="asset">The name of the local container to load from</param>
-        /// <returns>All GameObject instances from the Bundle</returns>
-        public async Task<List<GameObject>> LoadAndInstantiateAll(Asset asset)
-        {
-            var bundle = await LoadAsset(asset);
-            return await InstantiateAll(bundle);
-        }
-        
-        /// <summary>
-        /// Instantiate all GameObjects async from an AssetBundle.
-        /// </summary>
-        /// <param name="bundle">AssetBundle to load from</param>
-        /// <returns>All GameObject instances from the Bundle</returns>
-        public async Task<List<GameObject>> InstantiateAll(AssetBundle bundle)
-        {
-            var request = bundle.LoadAllAssetsAsync<GameObject>();
-            await request;
-
-            var instances = new List<GameObject>();
-            foreach (var asset in request.allAssets)
-            {
-                if (asset is not GameObject prefab) continue;
-                var instance = GameObject.Instantiate(prefab);
-                instances.Add(instance);
-                Debug.Log($"Instantiated {instance.name} GameObject from AssetBundle.");
-            }
-
-            return instances;
-        }
-        
-        /// <summary>
-        /// Unload an asset and its underlying asset bundle from memory.
-        /// </summary>
-        /// <param name="asset">Asset to unload from</param>
-        public void UnloadAsset(Asset asset)
-        {
-            if (!_loadedAssetBundlesDictionary.TryGetValue(asset.Id, out var assetComplex))
-            {
-                Debug.LogWarning($"The AssetBundle {asset.Id} is not loaded.");
-                return;
-            }
-
-
-            // Unload sub bundles
-            if (_loadedSubAssetBundlesDictionary.ContainsKey(asset.Id))
-            {
-                var subBundles = _loadedSubAssetBundlesDictionary[asset.Id];
-                foreach (var subAssetBundle in subBundles)
-                {
-                    UnloadAssetBundle(subAssetBundle);
-                }
-                _loadedSubAssetBundlesDictionary.Remove(asset.Id);
-            }
-            
-            // Unload main bundle
-            UnloadAssetBundle(assetComplex.Item2);
-            _loadedAssetBundlesDictionary.Remove(asset.Id);
-
-        }
-
-        /// <summary>
-        /// Unload an AssetBundle from memory.
-        /// </summary>
-        /// <param name="assetBundle">AssetBundle to unload from</param>
-        private void UnloadAssetBundle(AssetBundle assetBundle)
-        {
-            if (!_loadedAssetBundlesDictionary.ContainsKey(assetBundle.name))
-            {
-                Debug.LogWarning($"The AssetBundle {assetBundle.name} is not loaded.");
-                return;
-            }
-
-            // Unload bundle
-            assetBundle.Unload(true);
-        }
-        
-        /// <summary>
-        /// Download latest asset and replace if already existing.
-        /// Updates local index entry.
-        /// </summary>
-        /// <param name="assetDto">Asset to download latest release from</param>
-        /// <returns>Success indicator</returns>
         public async Task<bool> DownloadAsset(AssetDto assetDto)
         {
-            var package = assetDto.Packages.SingleOrDefault(p => p.Platform == RuntimePlatform.IPhonePlayer.ToString());
-            if (package == null)
+            var result = await DownloadAssetAsync(assetDto);
+            if (!result.IsSuccess) Debug.LogError(result.ErrorMessage);
+            return result.IsSuccess;
+        }
+
+        /// <summary>On success the returned local asset is ready to pass to LoadAsset.</summary>
+        public Task<WebResponse<Asset>> DownloadAssetAsync(AssetDto assetDto) =>
+            Serialized(() => DownloadCore(assetDto));
+
+        /// <summary>Check availability without downloading or changing the cache.</summary>
+        public WebResponse<PackageDto> ResolvePackage(AssetDto dto)
+        {
+            if (!PackageLayout.IsBundleName(dto?.Id)) return WebResponse<PackageDto>.Failed("Invalid container ID.");
+            var platform = PackagePlatform.ToString();
+            var matches = dto.Packages?.Where(p => p?.Platform == platform).ToArray();
+            if (matches == null || matches.Length == 0)
+                return WebResponse<PackageDto>.Failed($"No {platform} package for {dto.Id}.");
+            if (matches.Length != 1)
+                return WebResponse<PackageDto>.Failed($"Multiple {platform} packages for {dto.Id}.");
+            if (!Uri.TryCreate(matches[0].BlobUrl, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+                return WebResponse<PackageDto>.Failed($"Invalid {platform} package URL for {dto.Id}.");
+            return WebResponse<PackageDto>.Success(matches[0]);
+        }
+
+        private async Task<WebResponse<Asset>> DownloadCore(AssetDto dto)
+        {
+            var package = ResolvePackage(dto);
+            if (!package.IsSuccess) return WebResponse<Asset>.Failed(package.ErrorMessage);
+            if (_index.Assets.Any(a => a.Id != dto.Id && string.Equals(a.Id, dto.Id, StringComparison.OrdinalIgnoreCase)))
+                return WebResponse<Asset>.Failed($"Container ID changed case: {dto.Id}.");
+            var session = _session;
+            var file = await _download(package.Content.BlobUrl);
+            if (session != _session) return WebResponse<Asset>.Failed("Authentication changed during download.");
+            if (!file.IsSuccess || file.Content == null)
+                return new WebResponse<Asset> { ErrorMessage = file.ErrorMessage ?? "Empty download.", StatusCode = file.StatusCode };
+
+            var asset = new Asset
             {
-                Debug.LogError(
-                    $"No package found in remote asset bundle that matches the platform {Application.platform}");
-                return false;
-            }
-            
-            // Download asset bundle
-            var downloadRequest = await AssetManagementUtils.DownloadAsset(
-                assetDto.Id, 
-                package.BlobUrl);
-            if (!downloadRequest)
+                Id = dto.Id, Name = dto.Name, Version = dto.Version, Timestamp = dto.Timestamp,
+                Notes = dto.Notes, MetaData = dto.Meta, Platform = package.Content.Platform
+            };
+            var next = new AssetsIndex { Assets = new List<Asset>(_index.Assets) };
+            var index = next.Assets.FindIndex(a => a.Id == asset.Id);
+            if (index < 0) next.Assets.Add(asset);
+            else next.Assets[index] = asset;
+
+            try
             {
-                return false;
+                await _cache.Install(asset.Id, file.Content, next, () => UnloadAsset(asset));
             }
-            
-            // Add or update entry in local index
-            var localAsset = _assetsIndex.Assets
-                .SingleOrDefault(ac => ac.Id == assetDto.Id);
-            if (localAsset == null)
+            catch (Exception e) when (IsStorageError(e))
             {
-                var updatedContainerInfo = new Asset
-                {
-                    Id = assetDto.Id,
-                    Timestamp = assetDto.Timestamp,
-                    Version = assetDto.Version,
-                    Name = assetDto.Name,
-                    Notes = assetDto.Notes,
-                    MetaData = assetDto.Meta,
-                };
-                _assetsIndex.Assets.Add(updatedContainerInfo);
+                return WebResponse<Asset>.Failed($"Cannot install {asset.Id}: {e.Message}");
             }
+            // Preserve references held by existing callers after a successful update.
+            if (index < 0) _index.Assets.Add(asset);
             else
             {
-                localAsset.Version = assetDto.Version;
-                localAsset.Timestamp = assetDto.Timestamp;
-                localAsset.Notes = assetDto.Notes;
-                localAsset.MetaData = assetDto.Meta;
+                var current = _index.Assets[index];
+                current.Name = asset.Name;
+                current.Platform = asset.Platform;
+                current.Version = asset.Version;
+                current.Timestamp = asset.Timestamp;
+                current.Notes = asset.Notes;
+                current.MetaData = asset.MetaData;
+                asset = current;
             }
-            
-            await AssetManagementUtils.StoreAssetsIndex(_assetsIndex);
+            _available.RemoveAll(a => a.Id == asset.Id);
+            _updates.RemoveAll(a => a.Id == asset.Id);
+            return new WebResponse<Asset> { IsSuccess = true, Content = asset, StatusCode = file.StatusCode };
+        }
 
-            return true;
+        private static bool IsStorageError(Exception e) =>
+            e is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException;
+
+        public Task<AssetBundle> LoadAsset(Asset asset) => Serialized(() => LoadCore(asset));
+
+        private async Task<AssetBundle> LoadCore(Asset asset)
+        {
+            if (asset == null) throw new ArgumentNullException(nameof(asset));
+            if (_loaded.TryGetValue(asset.Id, out var existing)) return existing.Main;
+            if (TryGetLocalAsset(asset.Id, out var current)) asset = current;
+            if (asset.Platform != null && asset.Platform != PackagePlatform.ToString())
+                throw new InvalidOperationException($"Download {asset.Id} for {PackagePlatform} before loading it.");
+            var loaded = await LoadedBundle.Open(_cache, asset);
+            _loaded.Add(asset.Id, loaded);
+            return loaded.Main;
+        }
+
+        public Task<List<GameObject>> LoadAndInstantiateAll(Asset asset) =>
+            Serialized(async () => await InstantiateAll(await LoadCore(asset)));
+
+        public async Task<List<GameObject>> InstantiateAll(AssetBundle bundle)
+        {
+            if (!bundle) throw new ArgumentNullException(nameof(bundle));
+            var request = bundle.LoadAllAssetsAsync<GameObject>();
+            await request;
+            return request.allAssets.OfType<GameObject>().Select(prefab => UnityEngine.Object.Instantiate(prefab)).ToList();
+        }
+
+        public void UnloadAsset(Asset asset)
+        {
+            if (asset == null) throw new ArgumentNullException(nameof(asset));
+            if (_loaded.Remove(asset.Id, out var loaded)) loaded.Unload();
+        }
+
+        /// <summary>Release only bundles owned by this manager, including their instantiated objects.</summary>
+        public void UnloadAll()
+        {
+            foreach (var loaded in _loaded.Values) loaded.Unload();
+            _loaded.Clear();
         }
     }
 }

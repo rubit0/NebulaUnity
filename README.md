@@ -51,7 +51,7 @@ The publishing window and runtime sample both use UI Toolkit. The Editor layout 
 
 The sample UI uses Unity’s Input System (`com.unity.inputsystem`). Select **Input System Package (New)** under **Player → Active Input Handling**.
 
-After installing, open **Package Manager → Nebula → Samples → Main Sample → Import** to get a working demo scene.
+In this checkout, open `Assets/Core/Samples/MainSample/SampleScene.unity`. When preparing a UPM distribution, stage the sample at `Samples~/MainSample` as specified in `package.json`. Consumers of that distribution can use **Package Manager → Nebula → Samples → Main Sample → Import**.
 
 ---
 
@@ -73,36 +73,48 @@ Set `Endpoint` to your Nebula API base URL (e.g. `https://api.example.com`).
    - `InternalName` — label shown in the Editor window.
    - `Dependencies` — optional list of other asset bundle names to include as sub-bundles.
 3. Open **Nebula → Nebula Assets Manager** and paste your management auth token.
-4. Select a proxy, choose build targets (Web / iOS / visionOS), add release notes, and click **Build and release**.
+4. Select a proxy, choose build targets (Web / Android / iOS / visionOS), add release notes, and click **Build and release**.
 
 The window builds AssetBundles, zips them (plus a `content.txt` dependency manifest), and uploads each platform package to a new release on the backend.
 
 ### 3. Consume assets (Runtime)
 
+Keep one manager for the lifetime of the cache. Call it from Unity’s main thread. This example assumes the host supplies `settings`, `email`, `password` and `containerId` and retains the manager in a field. Import `Nebula.Runtime` and `UnityEngine`.
+
 ```csharp
-using Nebula.Runtime;
-using Nebula.Shared;
+_manager = new AssetsManager(settings);
+await _manager.InitAsync();
 
-// Reference a NebulaSettings ScriptableObject (assign in Inspector or load from Resources)
-var manager = new AssetsManager(settings);
-await manager.Init();
+if (!_manager.IsAuthenticated)
+{
+    var login = await _manager.LoginAsync(email, password);
+    if (!login.IsSuccess)
+    {
+        Debug.LogError(login.ErrorMessage);
+        return;
+    }
+}
 
-// Option A: email/password login (token stored in PlayerPrefs)
-await manager.LoginUser("user@example.com", "password");
+var sync = await _manager.SyncAsync();
+if (sync.FetchError != null)
+{
+    Debug.LogError(sync.FetchError);
+    return;
+}
 
-// Option B: inject a token directly
-manager.LoginUser("your-jwt-token");
+foreach (var failure in sync.Failures)
+    Debug.LogWarning($"{failure.Key}: {failure.Value}");
 
-await manager.Fetch();   // compare local index vs remote
-await manager.Sync();    // fetch + download all new/updated assets
-
-// Load a locally cached container
-var localAsset = manager.LocalAssets[0];
-var bundle = await manager.LoadAsset(localAsset);
-var instances = await manager.LoadAndInstantiateAll(localAsset);
-
-manager.UnloadAsset(localAsset);
+if (!sync.Failures.ContainsKey(containerId) &&
+    _manager.TryGetLocalAsset(containerId, out var asset))
+{
+    var instances = await _manager.LoadAndInstantiateAll(asset);
+}
 ```
+
+For a picker, use `FetchAsync()` instead of `SyncAsync()`. Bind the three asset lists after a successful fetch. Check `ResolvePackage(dto).IsSuccess` to decide whether to offer a download. `DownloadAssetAsync(dto)` returns a `WebResponse<Asset>` whose successful `Content` can go directly to `LoadAsset`.
+
+Call `UnloadAsset(asset)` or `UnloadAll()` when the instantiated objects are no longer needed. Both unload with `true`, which also destroys loaded objects. Await in-flight operations first.
 
 See `Assets/Core/Samples/MainSample/DemoAssetManager.cs` for a full UI-driven example.
 
@@ -127,7 +139,9 @@ Downloaded containers are stored under:
 | Editor | `<project-root>/AssetContainers/<containerId>/` |
 | Player build | `Application.persistentDataPath/AssetContainers/<containerId>/` |
 
-An `index.json` at the root tracks locally known containers (version, timestamp, metadata).
+The root `index.json` records version, timestamp, platform and metadata. Older entries without a platform are treated as iOS. The cache stages each archive in a separate directory and checks for a nonempty main file and every declared dependency. A failed index write restores the previous files. Unity checks bundle compatibility when loading.
+
+A successful catalog response is authoritative. Containers missing from it are unloaded and removed. An empty successful catalog clears the cache. Failed fetches stop sync before any queued downloads.
 
 ### Package layout (zip)
 
@@ -143,7 +157,9 @@ Each uploaded/downloaded zip contains:
 
 ### `AssetsManager`
 
-Main entry point. Construct with `NebulaSettings`, then call `Init()` once.
+Use `InitAsync()` for local initialization. The first call determines whether an empty cache triggers a fetch. Concurrent initialization calls share the same task and a failed initialization can be retried. Await initialization before other operations. Invalid configuration, use before initialization, unreadable indexes and bundle load failures throw exceptions.
+
+For API responses, inspect `IsSuccess`, `ErrorMessage` and `StatusCode` (zero if there was no HTTP response). A catalog HTTP 401 marks the current session unauthenticated. A token passed to `LoginUser(token)` is memory-only. Email login persists the token.
 
 | Member / method | Description |
 |-----------------|-------------|
@@ -151,7 +167,15 @@ Main entry point. Construct with `NebulaSettings`, then call `Init()` once.
 | `LocalAssets` | Containers cached on disk |
 | `AvailableRemoteAssets` | Remote containers not yet downloaded |
 | `UpdateableAssets` | Local containers with a newer remote version |
-| `LoadedAssetBundle` | Currently loaded containers |
+| `LoadedAssets` | Loaded containers. `LoadedAssetBundle` remains an alias |
+| `PackagePlatform` / `ResolvePackage(dto)` | Selected platform and package availability |
+| `TryGetLocalAsset(id, out asset)` | Find a cached container without indexing a list |
+| `InitAsync()` / `IsInitialized` | Load local state and check readiness |
+| `LoginAsync(email, password)` | Sign in and return a result without exposing the token |
+| `FetchAsync()` | Return the catalog result and refresh the pending lists |
+| `SyncAsync()` | Return `SyncResult` with `FetchError`, `Downloaded`, `Failures` by ID, and `IsSuccess` |
+| `DownloadAssetAsync(dto)` | Install one package, return its local asset and remove successful items from pending lists |
+| `UnloadAll()` | Unload bundles owned by this manager |
 | `Init()` | Initialize storage, load index, optional auto-fetch |
 | `LoginUser(email, password)` | Login; persists token to `PlayerPrefs` |
 | `LoginUser(authToken)` | Set token without network call |
@@ -185,7 +209,17 @@ Used internally by `AssetsManager`. Endpoints (relative to `NebulaSettings.Endpo
 
 Menu: **Nebula → Nebula Assets Manager**
 
-Orchestrates: create release → build bundles → zip → upload per platform.
+Checks the container, stages all selected builds, creates one release and uploads the zips. A local build failure leaves the backend unchanged. A failed upload can leave a partial release. Check its ID in Activity before retrying. Domain reloads can resume local staging. An interrupted POST is never replayed automatically.
+
+### Build a package offline
+
+Use this in an Editor assembly that references `NebulaEditor` and `NebulaShared`. The chosen target module must be installed. Pass a new output filename.
+
+```csharp
+Nebula.Editor.NebulaPackageBuilder.Build(proxy, UnityEditor.BuildTarget.Android, "Builds/demo.zip");
+```
+
+The builder uses the proxy folder directly, preserves importer labels and requires each dependency to be a populated AssetBundle label. Bundle names are single filenames. The zip contains the exact manifest bundles plus optional `content.txt`.
 
 ### `ManagementWebService` (Editor HTTP)
 
@@ -193,7 +227,7 @@ Base URL: `{Endpoint}/manage`. All calls use Bearer token auth.
 
 | Method | Purpose |
 |--------|---------|
-| `GetAllContainer()` | List containers |
+| `GetAllContainers()` | List containers. `GetAllContainer()` remains available |
 | `GetContainer(id)` | Get one container |
 | `CreateNewContainer(dto)` | Create container |
 | `GetReleases(id)` / `GetRelease(id, releaseId)` | List/get releases |
@@ -222,7 +256,7 @@ Assets/Core/
 │   ├── NebulaSettings.cs
 │   ├── AssetProxy.cs
 │   └── API/                  # WebResponse, PackageDto
-└── Samples~/MainSample/    # Optional demo (import via Package Manager)
+└── Samples/MainSample/      # Development demo, staged as Samples~ for distribution
 ```
 
 ### Namespaces
@@ -241,7 +275,7 @@ Assets/Core/
 
 | Context | Storage key | Mechanism |
 |---------|-------------|-----------|
-| Runtime (player) | `PlayerPrefs` key `Nebula_AuthToken` | Login or `LoginUser(token)` |
+| Runtime (player) | `PlayerPrefs` key `Nebula_AuthToken` | Email login |
 | Editor (publish) | `EditorPrefs` key `Nebula_AuthToken` | Pasted in Assets Manager window |
 
 Runtime and Editor auth are separate stores. Use a management-capable token in the Editor; end-user credentials or tokens at runtime.
@@ -250,26 +284,38 @@ Runtime and Editor auth are separate stores. Use a management-capable token in t
 
 ## Platform support
 
-**Publishing (Editor window):** WebGL, iOS, visionOS toggles.
+The publisher and runtime use the same platform strings.
 
-**Downloading (Runtime):** `DownloadAsset` currently selects the package where `Platform == RuntimePlatform.IPhonePlayer.ToString()`. Extend this when targeting other player platforms.
+| Build target | Package platform |
+|---|---|
+| iOS | `IPhonePlayer` |
+| Android | `Android` |
+| WebGL | `WebGLPlayer` |
+| visionOS | `VisionOS` |
 
-**Build note:** `.cs` script files are excluded from AssetBundle builds to avoid build errors.
+Players use `Application.platform`. In the Editor, the four targets above use the active build target. Other Editor targets use the Editor platform. For an explicit selection use `new AssetsManager(settings, RuntimePlatform.Android)`. An override selects a package and cannot make an incompatible bundle loadable.
 
----
+## Compatibility and limitations
 
-## Known limitations
-
-- `DownloadAsset` is hardcoded to the iOS/`IPhonePlayer` platform package. Adapt for WebGL, Android, or visionOS player targets.
-- Sub-bundle unload logic in `UnloadAsset` may not cover all dependency edge cases (see TODO in `LoadAsset`).
-- `AssetProxy.KeyValueEntry` uses the field name `Vale` (typo for `Value`).
-- AssetBundle builds trigger a Unity domain reload; Editor window state is not persisted across reloads unless handled separately.
+- Existing `Init()`, `Fetch()`, `Sync()`, `LoginUser` and `DownloadAsset` calls remain available. `Init()` retains its first-run auto-fetch. Use the result-returning methods when callers need error details.
+- Use `AssetProxy.KeyValueEntry.Value` in new code. Its serialized backing property remains `Vale`.
+- One manager serializes catalog, install and load operations. Separate managers do not coordinate writes to a shared cache. Downloads still buffer the zip in memory.
+- A release that has already been created must be checked on the backend after an interrupted upload.
 
 ---
 
 ## Development
 
-This repository is the package source. The consumable UPM root is `Assets/Core/`.
+The UPM package root is `Assets/Core/`. Keep development tests and fixtures under `Assets/Tests/`, outside the package. Consumers do not need NUnit or Unity Test Framework.
+
+Run `Nebula.Tests` in the Unity Edit Mode Test Runner. With the project open in Unity and Pipeline installed, the following also runs the explicit bundle round trip. Select an installed target from the table above first. Omit `--include-explicit true` to skip the build.
+
+```sh
+unity command test run --mode editor --filter Nebula.Tests --filter-type Assembly --include-explicit true --async-tests true
+unity command test status --id <operation-id>
+```
+
+Tests use isolated temporary storage and do not publish or require backend credentials.
 
 **Version:** see `Assets/Core/package.json` (currently `1.1.2`).
 

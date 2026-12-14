@@ -5,6 +5,8 @@ namespace Nebula.Shared.API
         public T Content { get; set; }
         public bool IsSuccess { get; set; }
         public string ErrorMessage { get; set; }
+        /// <summary>HTTP response code, or zero when no HTTP response was received.</summary>
+        public long StatusCode { get; set; }
 
         public static WebResponse<T> Success(T content)
         {
@@ -21,6 +23,8 @@ namespace Nebula.Shared.API
     {
         public bool IsSuccess { get; set; }
         public string ErrorMessage { get; set; }
+        /// <summary>HTTP response code, or zero when no HTTP response was received.</summary>
+        public long StatusCode { get; set; }
 
         public static WebResponse Success()
         {

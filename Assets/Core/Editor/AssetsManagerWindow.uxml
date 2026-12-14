@@ -21,6 +21,7 @@
             <ui:Label text="Build targets" class="section" />
             <ui:VisualElement class="row">
                 <ui:Toggle name="web" text="Web" />
+                <ui:Toggle name="android" text="Android" />
                 <ui:Toggle name="ios" text="iOS" />
                 <ui:Toggle name="vision" text="visionOS" />
             </ui:VisualElement>

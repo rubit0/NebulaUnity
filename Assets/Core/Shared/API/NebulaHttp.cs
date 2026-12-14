@@ -12,19 +12,23 @@ namespace Nebula.Shared.API
             using (request)
             {
                 var result = await Execute(request, token);
-                if (!result.IsSuccess) return WebResponse<T>.Failed(result.ErrorMessage);
+                if (!result.IsSuccess)
+                    return new WebResponse<T> { ErrorMessage = result.ErrorMessage, StatusCode = result.StatusCode };
 
+                WebResponse<T> response;
                 try
                 {
                     var content = JsonConvert.DeserializeObject<T>(request.downloadHandler.text);
-                    return content is null
+                    response = content is null
                         ? WebResponse<T>.Failed("Nebula returned an empty response.")
                         : WebResponse<T>.Success(content);
                 }
                 catch (JsonException)
                 {
-                    return WebResponse<T>.Failed("Nebula returned invalid JSON.");
+                    response = WebResponse<T>.Failed("Nebula returned invalid JSON.");
                 }
+                response.StatusCode = result.StatusCode;
+                return response;
             }
         }
 
@@ -40,9 +44,11 @@ namespace Nebula.Shared.API
                 request.SetRequestHeader("Authorization", $"Bearer {token}");
 
             await request.SendWebRequest();
-            return request.result == UnityWebRequest.Result.Success
+            var response = request.result == UnityWebRequest.Result.Success
                 ? WebResponse.Success()
                 : WebResponse.Failed(request.error);
+            response.StatusCode = request.responseCode;
+            return response;
         }
     }
 }

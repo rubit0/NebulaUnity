@@ -274,29 +274,19 @@ namespace Nebula.Runtime
         /// <returns>All GameObject instances from the Bundle</returns>
         public async Task<List<GameObject>> InstantiateAll(AssetBundle bundle)
         {
-            var completionSource = new TaskCompletionSource<List<GameObject>>();
             var request = bundle.LoadAllAssetsAsync<GameObject>();
-            request.completed += operation =>
-            {
-                var instances = new List<GameObject>();
-                if (request.allAssets == null || request.allAssets.Length == 0)
-                {
-                    completionSource.SetResult(instances);
-                    return;
-                }
-                
-                var gameObjects = request.allAssets.Cast<GameObject>().ToList();
-                foreach (var prefab in gameObjects)
-                {
-                    var instance = GameObject.Instantiate(prefab);
-                    instances.Add(instance);
-                    Debug.Log($"Instantiated {instance.name} GameObject from AssetBundle.");
-                }
-                
-                completionSource.SetResult(instances);
-            };
+            await request;
 
-            return await completionSource.Task;
+            var instances = new List<GameObject>();
+            foreach (var asset in request.allAssets)
+            {
+                if (asset is not GameObject prefab) continue;
+                var instance = GameObject.Instantiate(prefab);
+                instances.Add(instance);
+                Debug.Log($"Instantiated {instance.name} GameObject from AssetBundle.");
+            }
+
+            return instances;
         }
         
         /// <summary>

@@ -3,8 +3,8 @@
   "version": "1.1.2",
   "displayName": "Nebula",
   "description": "Nebula client for Unity to fetch and sync AssetBundles",
-  "unity": "2022.3",
-  "unityRelease": "60f1",
+  "unity": "6000.7",
+  "unityRelease": "0f1",
   "keywords": [
     "unity",
     "AssetBundle",
@@ -16,8 +16,7 @@
     "url": "https://github.com/rubit0/NebulaUnity"
   },
   "dependencies": {
-    "com.unity.nuget.newtonsoft-json": "3.2.1",
-    "com.unity.assetbundlebrowser": "1.7.0"
+    "com.unity.nuget.newtonsoft-json": "3.2.2"
   },
   "samples": [
     {

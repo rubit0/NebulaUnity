@@ -14,9 +14,10 @@ The backend is a separate service (not in this repo). This package is the Unity 
 
 | Requirement | Version |
 |-------------|---------|
-| Unity | 2022.3 LTS (60f1 or compatible) |
-| Newtonsoft JSON | `com.unity.nuget.newtonsoft-json` 3.2.1+ |
-| Asset Bundle Browser | `com.unity.assetbundlebrowser` 1.7.0 (Editor) |
+| Unity | 6.7 LTS (6000.7.0f1) or newer |
+| Newtonsoft JSON | `com.unity.nuget.newtonsoft-json` 3.2.2+ |
+
+Nebula builds bundles with Unity’s built-in `BuildPipeline`. If upgrading an existing project, remove Asset Bundle Browser 1.7.0 from Package Manager if it remains installed. Its Editor scripts fail to compile on Unity 6.7.
 
 ---
 
@@ -41,6 +42,8 @@ Or reference a local path while developing:
 ```
 
 ### Import the sample
+
+The sample UI requires Unity’s Input System (`com.unity.inputsystem`). Select **Input System Package (New)** under **Player → Active Input Handling**.
 
 After installing, open **Package Manager → Nebula → Samples → Main Sample → Import** to get a working demo scene.
 

@@ -51,7 +51,8 @@ NebulaEditor          (references NebulaShared, Editor-only)
 External NuGet/UPM deps (via `package.json`):
 
 - `com.unity.nuget.newtonsoft-json` — JSON (de)serialization in web services
-- `com.unity.assetbundlebrowser` — declared dependency; primary build path uses `BuildPipeline.BuildAssetBundles` in `AssetsManagerWindow`
+
+Unity 6.7 (6000.7.0f1) is the minimum. Publishing uses `BuildPipeline.BuildAssetBundles` directly.
 
 ---
 
@@ -313,7 +314,7 @@ await _assetsManager.LoadAndInstantiateAll(asset);
 
 ### Async patterns
 
-All network and `AssetBundle` async operations use `Task` + `TaskCompletionSource` wrapping Unity `AsyncOperation` / `UnityWebRequest.completed`. Do not assume `async/await` cancellation is implemented.
+The SDK exposes `Task` APIs and awaits Unity operations directly. Editor and runtime API requests share `NebulaHttp`. Do not assume `async/await` cancellation is implemented.
 
 ### Error handling
 

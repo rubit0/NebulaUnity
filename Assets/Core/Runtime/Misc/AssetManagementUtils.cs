@@ -71,17 +71,12 @@ namespace Nebula.Runtime.Misc
         /// </summary>
         /// <param name="assetId">Id of the asset</param>
         /// <param name="assetBundleName">Optional for assetBundleName, default uses assetId</param>
-        public static Task<AssetBundle> LoadBundleAsync(string assetId, string assetBundleName = null)
+        public static async Task<AssetBundle> LoadBundleAsync(string assetId, string assetBundleName = null)
         {
-            var completionSource = new TaskCompletionSource<AssetBundle>();
             var bundleName = string.IsNullOrEmpty(assetBundleName) ? assetId : assetBundleName;
             var request = AssetBundle.LoadFromFileAsync(Path.Combine(GetAssetsContainerPath(), assetId, bundleName));
-            request.completed += operation =>
-            {
-                completionSource.SetResult(request.assetBundle);
-            };
-            
-            return completionSource.Task;
+            await request;
+            return request.assetBundle;
         }
         
         /// <summary>
@@ -169,26 +164,13 @@ namespace Nebula.Runtime.Misc
         /// Download raw binary file from a resource
         /// </summary>
         /// <param name="url">url to load the resource from</param>
-        public static Task<WebResponse<byte[]>> DownloadFile(string url)
+        public static async Task<WebResponse<byte[]>> DownloadFile(string url)
         {
-            var completionSource = new TaskCompletionSource<WebResponse<byte[]>>();
-            var request = UnityWebRequest.Get(url);
-            request.downloadHandler = new DownloadHandlerBuffer();
-            
-            request.SendWebRequest().completed += operation =>
-            {
-                if (request.result != UnityWebRequest.Result.Success)
-                {
-                    completionSource.SetResult(WebResponse<byte[]>.Failed(request.error));
-                }
-                else
-                {
-                    completionSource.SetResult(WebResponse<byte[]>.Success(request.downloadHandler.data));
-                }
-                request.Dispose();
-            };
-            
-            return completionSource.Task;
+            using var request = UnityWebRequest.Get(url);
+            await request.SendWebRequest();
+            return request.result == UnityWebRequest.Result.Success
+                ? WebResponse<byte[]>.Success(request.downloadHandler.data)
+                : WebResponse<byte[]>.Failed(request.error);
         }
     }
 }

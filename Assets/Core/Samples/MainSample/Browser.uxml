@@ -1,0 +1,28 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="Browser.uss" />
+    <ui:VisualElement name="screen">
+        <ui:VisualElement name="card">
+            <ui:Label text="NEBULA    /    ASSETS" class="brand" />
+            <ui:VisualElement name="login">
+                <ui:Label text="Sign in" class="heading" />
+                <ui:Label text="Email" />
+                <ui:TextField name="email" />
+                <ui:Label text="Password" />
+                <ui:TextField name="password" password="true" />
+                <ui:Button name="sign-in" text="Sign in" class="primary" />
+            </ui:VisualElement>
+            <ui:VisualElement name="library">
+                <ui:VisualElement class="row">
+                    <ui:Label text="Asset bundles" class="heading grow" />
+                    <ui:Button name="fetch" text="Refresh" />
+                </ui:VisualElement>
+                <ui:ListView name="bundles" fixed-item-height="50" selection-type="Single" />
+                <ui:VisualElement class="row">
+                    <ui:Button name="clear" text="Clear cache" />
+                    <ui:Button name="action" text="Select a bundle" class="primary grow" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:Label name="status" text="Opening library…" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

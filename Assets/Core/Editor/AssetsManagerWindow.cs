@@ -10,6 +10,7 @@ using Nebula.Editor.API.Dtos.Requests;
 using Nebula.Shared;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace Nebula.Editor
 {
@@ -30,7 +31,7 @@ namespace Nebula.Editor
         
         // Status window
         private string _buildStatusMessage = "";
-        private Vector2 _buildStatusScrollViewPosition;
+        private Label _activity;
         private bool _isPerformingBuild;
         
         // Auth token 
@@ -41,8 +42,8 @@ namespace Nebula.Editor
         public static void ShowWindow()
         {
             var window = GetWindow<AssetsManagerWindow>("Nebula Assets Manager");
-            window.LoadData();
             window.Show();
+            window.RefreshView();
         }
         
         [MenuItem("Nebula/Configure Auth Token")]
@@ -50,8 +51,8 @@ namespace Nebula.Editor
         {
             var window = GetWindow<AssetsManagerWindow>("Nebula Assets Manager");
             window._isEditingToken = true;
-            window.LoadData();
             window.Show();
+            window.RefreshView();
         }
         
         private void LoadData()
@@ -70,122 +71,115 @@ namespace Nebula.Editor
         private void UpdateStatus(string message)
         {
             _buildStatusMessage += $"> {message}\n";
-            Repaint();
+            if (_activity != null) _activity.text = _buildStatusMessage;
         }
-        
-        private void OnGUI()
+
+        public void CreateGUI()
         {
-            // Check if token is present and valid
-            if (string.IsNullOrEmpty(_authToken) || _isEditingToken)
+            minSize = new Vector2(310, 280);
+            var root = rootVisualElement;
+            root.Clear();
+            var path = Path.ChangeExtension(AssetDatabase.GetAssetPath(MonoScript.FromScriptableObject(this)), "uxml");
+            AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(path).CloneTree(root);
+            _activity = root.Q<Label>("activity");
+            _activity.text = _buildStatusMessage;
+            root.Q<Button>("change").clicked += () => EditToken(true);
+            root.Q<Button>("cancel").clicked += () => EditToken(false);
+            root.Q<Button>("save").clicked += () =>
             {
-                DrawAuthTokenUI();
-                return;
-            }
-            
-            // Only draw main UI if we have a valid token
-            DrawMainUI();
-        }
-        
-        private void DrawAuthTokenUI()
-        {
-            EditorGUILayout.Space(10);
-            EditorGUILayout.LabelField("Nebula Authentication", EditorStyles.boldLabel);
-            EditorGUILayout.Space(5);
-            EditorGUILayout.HelpBox("Please paste your authentication token to use the Nebula Assets Manager", MessageType.Info);
-            
-            EditorGUILayout.Space(10);
-            
-            EditorGUILayout.LabelField("Auth Token:", EditorStyles.boldLabel);
-            _authToken = EditorGUILayout.PasswordField(_authToken);
-            
-            EditorGUILayout.Space(10);
-            
-            EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("Save Token"))
-            {
-                if (!string.IsNullOrEmpty(_authToken))
+                var token = root.Q<TextField>("token").value?.Trim();
+                if (string.IsNullOrEmpty(token))
                 {
-                    EditorPrefs.SetString(EDITOR_PREFS_AUTH_TOKEN_KEY, _authToken);
-                    _isEditingToken = false;
-                    UpdateStatus("Authentication token saved.");
+                    UpdateStatus("Enter a token before saving.");
+                    return;
                 }
-                else
-                {
-                    EditorUtility.DisplayDialog("Invalid Token", "Please enter a valid authentication token.", "OK");
-                }
-            }
-            
-            if (GUILayout.Button("Cancel"))
+                EditorPrefs.SetString(EDITOR_PREFS_AUTH_TOKEN_KEY, token);
+                EditToken(false);
+                UpdateStatus("Authentication token saved.");
+            };
+            root.Q<Button>("refresh").clicked += RefreshView;
+            var dropdown = root.Q<DropdownField>("proxy");
+            dropdown.RegisterValueChangedCallback(_ =>
             {
-                _authToken = EditorPrefs.GetString(EDITOR_PREFS_AUTH_TOKEN_KEY, "");
-                _isEditingToken = false;
-            }
-            EditorGUILayout.EndHorizontal();
+                _selectedProxyIndex = dropdown.index;
+                UpdateSelection();
+            });
+            var notes = root.Q<TextField>("notes");
+            notes.SetValueWithoutNotify(_releaseNotes);
+            notes.RegisterValueChangedCallback(e => _releaseNotes = e.newValue);
+            BindTarget("web", _buildForWeb, value => _buildForWeb = value);
+            BindTarget("ios", _buildForIOS, value => _buildForIOS = value);
+            BindTarget("vision", _buildForVisionOS, value => _buildForVisionOS = value);
+            root.Q<Button>("build").clicked += Publish;
+            RefreshView();
         }
-        
-        private void DrawMainUI()
+
+        private void BindTarget(string name, bool value, Action<bool> set)
         {
-            if (_proxies == null || _proxies.Length == 0)
+            var toggle = rootVisualElement.Q<Toggle>(name);
+            toggle.SetValueWithoutNotify(value);
+            toggle.RegisterValueChangedCallback(e =>
             {
-                EditorGUILayout.HelpBox("No AssetContainerProxy assets found.", MessageType.Warning);
-                DrawAuthSettingsButton();
-                return;
-            }
-
-            // Auth settings button
-            DrawAuthSettingsButton();
-
-            // Dropdown for proxies
-            _selectedProxyIndex = EditorGUILayout.Popup("Select Proxy", _selectedProxyIndex, _proxies.Select(p => p.InternalName).ToArray());
-            var proxy = _proxies[_selectedProxyIndex];
-            EditorGUILayout.LabelField($"Id: {proxy.Id}", EditorStyles.largeLabel);
-
-            // Selection for build target selection
-            EditorGUILayout.LabelField("Build targets:", EditorStyles.boldLabel);
-            _buildForWeb = EditorGUILayout.Toggle("Web", _buildForWeb);
-            _buildForIOS = EditorGUILayout.Toggle("iOS", _buildForIOS);
-            _buildForVisionOS = EditorGUILayout.Toggle("visionOS", _buildForVisionOS);
-            
-            // Release notes
-            EditorGUILayout.LabelField("Release Notes:", EditorStyles.boldLabel);
-            _releaseNotes = EditorGUILayout.TextArea(_releaseNotes, GUILayout.Height(60));
-            
-            // Build action
-            EditorGUI.BeginDisabledGroup(_isPerformingBuild || 
-                                         !_buildForIOS && !_buildForWeb && !_buildForVisionOS);
-            if (GUILayout.Button("Build and release"))
-            {
-                if (_selectedProxyIndex >= 0 && _selectedProxyIndex < _proxies.Length)
-                {
-                    StartBuildProcessForProxy(proxy);
-                }
-            }
-            EditorGUI.EndDisabledGroup();
-            
-            // Status window
-            GUILayout.FlexibleSpace(); // Pushes status window to the bottom
-            EditorGUILayout.LabelField("Status:", EditorStyles.boldLabel);
-
-            _buildStatusScrollViewPosition = EditorGUILayout.BeginScrollView(_buildStatusScrollViewPosition, GUILayout.Height(250));
-            GUI.enabled = false; // Makes the text area read-only
-            EditorGUILayout.TextArea(_buildStatusMessage, GUILayout.ExpandHeight(true));
-            GUI.enabled = true;
-            EditorGUILayout.EndScrollView();
+                set(e.newValue);
+                UpdateSelection();
+            });
         }
-        
-        private void DrawAuthSettingsButton()
+
+        private void EditToken(bool editing)
         {
-            EditorGUILayout.BeginHorizontal();
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button("Change Auth Token", GUILayout.Width(150)))
-            {
-                _isEditingToken = true;
-            }
-            EditorGUILayout.EndHorizontal();
-            EditorGUILayout.Space(10);
+            _isEditingToken = editing;
+            RefreshView();
         }
-        
-        private async void StartBuildProcessForProxy(AssetProxy proxy)
+
+        private void RefreshView()
+        {
+            var root = rootVisualElement;
+            var dropdown = root.Q<DropdownField>("proxy");
+            if (dropdown == null) return;
+            LoadData();
+            var auth = _isEditingToken || string.IsNullOrEmpty(_authToken);
+            root.Q("auth").style.display = auth ? DisplayStyle.Flex : DisplayStyle.None;
+            root.Q("publish").style.display = auth ? DisplayStyle.None : DisplayStyle.Flex;
+            root.Q<TextField>("token").SetValueWithoutNotify("");
+            root.Q<Button>("cancel").SetEnabled(!string.IsNullOrEmpty(_authToken));
+            dropdown.choices = _proxies.Select(p => $"{p.InternalName} ({p.Id})").ToList();
+            _selectedProxyIndex = _proxies.Length == 0 ? -1 : Mathf.Clamp(_selectedProxyIndex, 0, _proxies.Length - 1);
+            dropdown.SetValueWithoutNotify(_selectedProxyIndex < 0 ? "" : dropdown.choices[_selectedProxyIndex]);
+            dropdown.SetEnabled(_proxies.Length > 0);
+            UpdateSelection();
+        }
+
+        private void UpdateSelection()
+        {
+            var valid = _selectedProxyIndex >= 0 && _selectedProxyIndex < _proxies.Length;
+            rootVisualElement.Q<Label>("id").text = valid
+                ? _proxies[_selectedProxyIndex].Id : "No proxies with a container ID found.";
+            rootVisualElement.Q<Button>("build").SetEnabled(valid && !_isPerformingBuild &&
+                (_buildForWeb || _buildForIOS || _buildForVisionOS));
+        }
+
+        private async void Publish()
+        {
+            if (_isPerformingBuild) return;
+            var form = rootVisualElement.Q("publish");
+            form.SetEnabled(false);
+            try
+            {
+                await StartBuildProcessForProxy(_proxies[_selectedProxyIndex]);
+            }
+            catch (Exception error)
+            {
+                UpdateStatus(error.Message);
+                Debug.LogException(error);
+            }
+            finally
+            {
+                _isPerformingBuild = false;
+                form.SetEnabled(true);
+            }
+        }
+
+        private async Task StartBuildProcessForProxy(AssetProxy proxy)
         {
             _isPerformingBuild = true;
             UpdateStatus($"Creating new release for '{proxy.InternalName} {proxy.Id}'");

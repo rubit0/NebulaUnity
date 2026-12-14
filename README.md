@@ -43,7 +43,13 @@ Or reference a local path while developing:
 
 ### Import the sample
 
-The sample UI requires Unity’s Input System (`com.unity.inputsystem`). Select **Input System Package (New)** under **Player → Active Input Handling**.
+The sample uses Universal Render Pipeline (URP) 17.7.0. All quality levels share `Assets/Rendering/Sample URP.asset` and its forward renderer. When importing the sample into another project, configure URP there as well. The SDK itself has no URP dependency.
+
+Rebuild sample AssetBundles after changing render pipelines. Use matching render pipelines for the project that builds the bundles and the player that loads them.
+
+The publishing window and runtime sample both use UI Toolkit. The Editor layout lives in `Editor/AssetsManagerWindow.uxml` and its matching USS file. The sample’s `DemoManager` uses a Panel Renderer with `BrowserPanel.asset`, `Browser.uxml`, and `Browser.uss`. Neither interface needs uGUI or TextMesh Pro.
+
+The sample UI uses Unity’s Input System (`com.unity.inputsystem`). Select **Input System Package (New)** under **Player → Active Input Handling**.
 
 After installing, open **Package Manager → Nebula → Samples → Main Sample → Import** to get a working demo scene.
 
@@ -98,7 +104,7 @@ var instances = await manager.LoadAndInstantiateAll(localAsset);
 manager.UnloadAsset(localAsset);
 ```
 
-See `Assets/Core/Samples~/MainSample/DemoAssetManager.cs` for a full UI-driven example.
+See `Assets/Core/Samples/MainSample/DemoAssetManager.cs` for a full UI-driven example.
 
 ---
 

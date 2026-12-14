@@ -1,0 +1,54 @@
+#screen {
+    flex-grow: 1;
+    justify-content: center;
+    align-items: center;
+    padding: 14px;
+    color: rgb(224, 232, 247);
+    font-size: 15px;
+}
+#card {
+    width: 100%;
+    max-width: 520px;
+    max-height: 100%;
+    background-color: rgba(15, 23, 40, 0.96);
+    padding: 22px;
+    border-radius: 16px;
+}
+#card.signed-in { height: 540px; }
+.brand { color: rgb(101, 232, 202); font-size: 12px; -unity-font-style: bold; letter-spacing: 2px; margin-bottom: 12px; }
+.heading { font-size: 24px; -unity-font-style: bold; margin-bottom: 10px; }
+#library { display: none; flex-grow: 1; }
+.grow, #bundles { flex-grow: 1; }
+#bundles { margin: 12px 0; background-color: rgb(24, 34, 54); }
+.row { flex-direction: row; align-items: center; }
+.bundle { padding: 0 10px; height: 100%; }
+.bundle-name { overflow: hidden; text-overflow: ellipsis; }
+.state { color: rgb(143, 226, 214); font-size: 13px; }
+#status { white-space: normal; color: rgb(182, 199, 222); margin-top: 10px; }
+#screen Button, #screen TextField > .unity-text-field__input {
+    background-image: none;
+    background-color: rgb(39, 54, 80);
+    color: white;
+    border-width: 1px;
+    border-color: rgb(60, 79, 110);
+    border-radius: 7px;
+    min-height: 40px;
+    padding: 0 12px;
+}
+#screen TextField { margin: 4px 0 12px 0; }
+#screen Button.primary { background-color: rgb(101, 232, 202); color: rgb(8, 34, 41); -unity-font-style: bold; }
+#screen Button:hover { background-color: rgb(56, 76, 108); }
+#screen Button.primary:hover { background-color: rgb(157, 248, 224); }
+#screen Button:focus, #screen TextField > .unity-text-field__input:focus { border-color: white; }
+#screen Button:disabled { opacity: 0.5; }
+#screen.compact #card { padding: 9px; }
+#screen.compact .brand { display: none; }
+#screen.compact .heading { font-size: 18px; margin-bottom: 2px; }
+#screen.compact TextField { margin: 1px 0 4px 0; }
+#bundles .bundle:hover { background-color: rgb(36, 52, 77); }
+#bundles .bundle.unity-collection-view__item--selected {
+    background-color: rgb(28, 79, 84);
+    border-left-width: 3px;
+    border-left-color: rgb(101, 232, 202);
+    padding-left: 7px;
+}

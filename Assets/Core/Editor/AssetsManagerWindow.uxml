@@ -1,0 +1,34 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="AssetsManagerWindow.uss" />
+    <ui:ScrollView class="manager">
+        <ui:Label text="Nebula" class="title" />
+        <ui:VisualElement name="auth">
+            <ui:Label text="Management token" class="section" />
+            <ui:TextField name="token" password="true" />
+            <ui:VisualElement class="row">
+                <ui:Button name="cancel" text="Cancel" />
+                <ui:Button name="save" text="Save token" class="primary" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement name="publish">
+            <ui:VisualElement class="row">
+                <ui:Button name="refresh" text="Refresh proxies" />
+                <ui:Button name="change" text="Change token" />
+            </ui:VisualElement>
+            <ui:Label text="Asset proxy" class="section" />
+            <ui:DropdownField name="proxy" />
+            <ui:Label name="id" />
+            <ui:Label text="Build targets" class="section" />
+            <ui:VisualElement class="row">
+                <ui:Toggle name="web" text="Web" />
+                <ui:Toggle name="ios" text="iOS" />
+                <ui:Toggle name="vision" text="visionOS" />
+            </ui:VisualElement>
+            <ui:Label text="Release notes" class="section" />
+            <ui:TextField name="notes" multiline="true" />
+            <ui:Button name="build" text="Build and release" class="primary" />
+        </ui:VisualElement>
+        <ui:Label text="Activity" class="section" />
+        <ui:Label name="activity" enable-rich-text="false" selectable="true" />
+    </ui:ScrollView>
+</ui:UXML>

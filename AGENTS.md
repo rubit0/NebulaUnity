@@ -27,7 +27,7 @@ NebulaUnity/                          # Git repo root (this README/AGENTS live h
     └── Samples~/MainSample/          # Optional sample; not auto-included
 ```
 
-**Do not** treat `Assets/TextMesh Pro/` or `ProjectSettings/` as part of the Nebula package — they support the dev/test Unity project hosting the package.
+`ProjectSettings/` belongs to the development project. Both Nebula interfaces use UI Toolkit. Keep uGUI and TextMesh Pro out of the sample and Editor window.
 
 ---
 
@@ -279,12 +279,12 @@ Fields:
 
 ## Sample code
 
-Import path: `Samples~/MainSample/` (becomes `Samples/MainSample` after import).
+The development project keeps the scene in `Assets/Core/Samples/MainSample/`. The UPM manifest expects `Samples~/MainSample/` for distribution.
 
 | File | Purpose |
 |------|---------|
 | `DemoAssetManager.cs` | Full lifecycle UI: login, fetch, download, instantiate |
-| `ListItemAssetBundle.cs` | List item with states: `Ready`, `Stale`, `Remote` |
+| `Browser.uxml` and `Browser.uss` | Panel Renderer layout and styles. `DemoAssetManager` binds the bundle ListView. |
 
 **Canonical integration pattern** (from sample):
 
@@ -346,7 +346,7 @@ The SDK exposes `Task` APIs and awaits Unity operations directly. Editor and run
 
 ### Add a new publish target in Editor
 
-1. Add toggle in `AssetsManagerWindow.DrawMainUI`.
+1. Add a toggle in `AssetsManagerWindow.uxml` and bind it in `AssetsManagerWindow.CreateGUI`.
 2. Add branch in `StartBuildProcessForProxy` calling `CreateBuild` + `UploadBuild`.
 3. Add case in `NeutralTargetPlatform`.
 
@@ -419,7 +419,7 @@ For CI, Unity batchmode builds are possible but not configured in this repo.
 | Change management HTTP | `Editor/API/ManagementWebService.cs` |
 | Change endpoint config | `Shared/NebulaSettings.cs` |
 | Change bundle folder mapping | `Shared/AssetProxy.cs` |
-| See integration example | `Samples~/MainSample/DemoAssetManager.cs` |
+| See integration example | `Samples/MainSample/DemoAssetManager.cs` |
 | Package metadata | `Assets/Core/package.json` |
 
 ---

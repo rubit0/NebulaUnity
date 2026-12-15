@@ -1,0 +1,90 @@
+.workspace {
+    --base: #1c2028;
+    --panel: #262c36;
+    --raised: #343c48;
+    --hover: #435062;
+    --accent: #9de3d5;
+    --text: #eef2f8;
+    --muted: #b6c1d0;
+    --line: #39414d;
+    --alert: #ffce90;
+    --space: 8px;
+    flex-grow: 1;
+    color: var(--text);
+    background-color: var(--base);
+    font-size: 13px;
+}
+.workspace .grow { flex-grow: 1; flex-basis: 0; min-width: 0; min-height: 0; }
+.workspace .bar, .workspace .row, .workspace .columns { flex-direction: row; }
+.workspace .bar, .workspace .row { align-items: center; }
+.workspace .bar { background-color: var(--panel); padding: 10px 12px; border-bottom-width: 1px; border-bottom-color: var(--line); }
+.workspace .compact { padding-top: 5px; padding-bottom: 5px; }
+.workspace .bar > Label { margin-left: var(--space); margin-right: var(--space); overflow: hidden; text-overflow: ellipsis; }
+.workspace .brand, .workspace .eyebrow { color: var(--accent); -unity-font-style: bold; letter-spacing: 1px; }
+.workspace .brand { font-size: 16px; }
+.workspace .columns { flex-grow: 1; min-height: 0; flex-basis: 0; padding: 4px; }
+.workspace .pane { background-color: var(--panel); padding: 12px; margin: 4px; border-radius: 6px; }
+.workspace .detail { width: 42%; min-width: 320px; }
+.workspace .eyebrow { margin-top: 10px; margin-bottom: 10px; font-size: 12px; }
+.workspace .row { margin-top: 4px; margin-bottom: 4px; }
+.workspace Button {
+    height: 28px;
+    padding: 2px 10px;
+    margin: 3px;
+    background-color: var(--raised);
+    color: var(--text);
+    border-width: 1px;
+    border-color: var(--hover);
+    border-radius: 4px;
+    transition-property: background-color;
+    transition-duration: 110ms;
+}
+.workspace Button:hover { background-color: var(--hover); }
+.workspace Button:focus, .workspace Button.current { border-color: var(--accent); color: var(--accent); }
+.workspace Button.primary { background-color: var(--accent); color: var(--base); -unity-font-style: bold; }
+.workspace Button.primary:hover { background-color: #b7f4e8; }
+.workspace Button:active { background-color: #507a78; color: var(--text); }
+.workspace Button:disabled { opacity: 0.48; }
+.workspace .hint, .workspace .muted { color: var(--muted); }
+.workspace .hint { margin: 6px 3px 12px 3px; white-space: normal; }
+.workspace .heading { font-size: 17px; -unity-font-style: bold; margin-top: 6px; margin-bottom: 6px; }
+.workspace .field-label { margin-top: 8px; margin-bottom: 3px; color: var(--muted); }
+.workspace .multi { min-height: 60px; }
+.workspace .multi .unity-text-input { white-space: normal; }
+.workspace #filter { width: 130px; }
+.workspace #preview { height: 110px; margin-bottom: 8px; background-color: var(--base); border-radius: 4px; }
+.workspace #fingerprint { font-size: 11px; margin: 4px; }
+.workspace #list { min-height: 60px; background-color: var(--base); border-radius: 4px; }
+.workspace .item { flex-direction: row; align-items: center; padding: 3px 8px; }
+.workspace .thumb { width: 32px; height: 32px; margin-right: 8px; }
+.workspace .trim { overflow: hidden; text-overflow: ellipsis; }
+.workspace #drop.dragging { background-color: #32534f; }
+.workspace #issues { max-height: 80px; }
+.workspace .issue { color: var(--alert); -unity-text-align: middle-left; }
+.workspace .status, .workspace .notice { padding: 9px 16px; white-space: normal; }
+.workspace .notice { background-color: var(--accent); color: var(--base); -unity-font-style: bold; }
+.workspace .status { color: var(--muted); }
+.workspace .warning { color: var(--alert); }
+
+.workspace #placeholder {
+    padding: 18px;
+    background-color: var(--base);
+    border-radius: 6px;
+    justify-content: center;
+}
+.workspace #placeholder Label { -unity-text-align: middle-center; }
+.workspace #guide { padding: 10px 0; }
+.workspace #search { height: 22px; }
+.workspace #search Button, .workspace #search Button:hover {
+    background-color: transparent;
+    height: 16px;
+    width: 16px;
+    padding: 0;
+    margin: 0;
+    border-width: 0;
+}
+.workspace #placeholder .hint { margin-left: 14px; margin-right: 14px; }
+.workspace #guide { padding: 4px 8px 4px 0; }
+.workspace .bar > Label { margin-left: 5px; margin-right: 5px; }
+.workspace .brand { margin-right: 12px; }
+.workspace #profile, .workspace #address, .workspace #key, .workspace #kind, .workspace #tags { min-height: 23px; }

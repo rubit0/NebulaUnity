@@ -1,13 +1,14 @@
 {
   "name": "com.studio-delatorre.nebula",
-  "version": "1.1.2",
+  "version": "2.0.0",
   "displayName": "Nebula",
-  "description": "Nebula client for Unity to fetch and sync AssetBundles",
+  "description": "Publish and stream Unity Content Directories with Nebula v2. Includes legacy AssetBundle support.",
   "unity": "6000.7",
   "unityRelease": "0f1",
   "keywords": [
     "unity",
     "AssetBundle",
+    "Content Directory",
     "cloud"
   ],
   "author": {
@@ -21,7 +22,7 @@
   "samples": [
     {
       "displayName": "Main Sample",
-      "description": "The main sample lists and downloads assets in the backend.",
+      "description": "The legacy v1 sample lists and downloads AssetBundles.",
       "path": "Samples~/MainSample"
     }
   ]

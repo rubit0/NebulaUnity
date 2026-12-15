@@ -1,0 +1,151 @@
+{
+  "me": {
+    "subjectId": "app:b7ff0b15a89c4c7f987905e4c4795cd2",
+    "kind": "App",
+    "permissions": [
+      "read"
+    ],
+    "channels": [
+      "Production"
+    ],
+    "containerIds": [
+      "cfa109dcce3d4a588773f32c87a308cc"
+    ]
+  },
+  "snapshot": {
+    "channel": "Production",
+    "target": "Android",
+    "compatibilityId": "profile",
+    "complete": true,
+    "items": [
+      {
+        "containerId": "cfa109dcce3d4a588773f32c87a308cc",
+        "name": "Gallery",
+        "releaseId": "3c27196f-6931-4701-bf19-733eeeea3a08",
+        "version": 1,
+        "notes": "new",
+        "artifactId": "55d1e38d-e564-4063-8245-8e7873ab412e",
+        "sha256": "bae38e016f6a978c34d244569d30fbe0372217947b9c28d507779a9d94f30dcc",
+        "byteLength": 15,
+        "publicOffline": true,
+        "entries": [
+          {
+            "address": "decor/chair",
+            "entry": "chair",
+            "kind": "Custom",
+            "tags": [
+              "wood"
+            ],
+            "meta": {}
+          },
+          {
+            "address": "decor/table",
+            "entry": "table",
+            "kind": "",
+            "tags": [],
+            "meta": {}
+          }
+        ],
+        "meta": {
+          "color": "blue",
+          "category": "chair"
+        }
+      }
+    ]
+  },
+  "grant": {
+    "url": "https://example.invalid/content.zip",
+    "expiresAt": "2026-12-15T17:04:42.655835\u002B00:00",
+    "artifactId": "55d1e38d-e564-4063-8245-8e7873ab412e",
+    "byteLength": 15,
+    "sha256": "bae38e016f6a978c34d244569d30fbe0372217947b9c28d507779a9d94f30dcc"
+  },
+  "draft": {
+    "id": "3c27196f-6931-4701-bf19-733eeeea3a08",
+    "containerId": "cfa109dcce3d4a588773f32c87a308cc",
+    "version": 1,
+    "notes": "new",
+    "createdAt": "2026-12-15T16:59:42.547479\u002B00:00",
+    "state": "Draft",
+    "artifacts": [
+      {
+        "target": "Android",
+        "compatibilityId": "profile",
+        "sha256": "bae38e016f6a978c34d244569d30fbe0372217947b9c28d507779a9d94f30dcc",
+        "byteLength": 15,
+        "status": "Pending",
+        "artifactId": null
+      }
+    ],
+    "entries": [
+      {
+        "address": "decor/chair",
+        "entry": "chair",
+        "kind": "Custom",
+        "tags": [
+          "wood"
+        ],
+        "meta": {}
+      },
+      {
+        "address": "decor/table",
+        "entry": "table",
+        "kind": "",
+        "tags": [],
+        "meta": {}
+      }
+    ]
+  },
+  "finalized": {
+    "id": "3c27196f-6931-4701-bf19-733eeeea3a08",
+    "containerId": "cfa109dcce3d4a588773f32c87a308cc",
+    "version": 1,
+    "notes": "new",
+    "createdAt": "2026-12-15T16:59:42.547479\u002B00:00",
+    "state": "Finalized",
+    "artifacts": [
+      {
+        "target": "Android",
+        "compatibilityId": "profile",
+        "sha256": "bae38e016f6a978c34d244569d30fbe0372217947b9c28d507779a9d94f30dcc",
+        "byteLength": 15,
+        "status": "Verified",
+        "artifactId": "55d1e38d-e564-4063-8245-8e7873ab412e"
+      }
+    ],
+    "entries": [
+      {
+        "address": "decor/chair",
+        "entry": "chair",
+        "kind": "Custom",
+        "tags": [
+          "wood"
+        ],
+        "meta": {}
+      },
+      {
+        "address": "decor/table",
+        "entry": "table",
+        "kind": "",
+        "tags": [],
+        "meta": {}
+      }
+    ]
+  },
+  "promoted": {
+    "channel": "Production",
+    "releaseId": "3c27196f-6931-4701-bf19-733eeeea3a08",
+    "eTag": "\u00222051b71d-e309-4c46-a70c-9c4dfcad4b3d\u0022"
+  },
+  "incomplete": {
+    "status": 409,
+    "code": "releaseIncomplete",
+    "title": "Conflict",
+    "detail": "Upload all missing targets before finalizing.",
+    "traceId": "0HNQQPJ82AAJB",
+    "retryable": false,
+    "missingTargets": [
+      "Android"
+    ]
+  }
+}

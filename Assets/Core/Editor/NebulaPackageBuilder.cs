@@ -38,7 +38,7 @@ namespace Nebula.Editor
             Directory.CreateDirectory(temp);
             try
             {
-                var manifest = BuildPipeline.BuildAssetBundles(temp, builds, BuildAssetBundleOptions.StrictMode, target);
+                var manifest = BuildPipeline.BuildAssetBundles(temp, builds, BuildAssetBundleOptions.StrictMode | BuildAssetBundleOptions.ChunkBasedCompression, target);
                 if (!manifest) throw new InvalidOperationException($"AssetBundle build failed for {target}.");
                 var names = manifest.GetAllAssetBundles();
                 if (builds.Any(build => !names.Contains(build.assetBundleName, StringComparer.OrdinalIgnoreCase)))
@@ -97,7 +97,7 @@ namespace Nebula.Editor
             foreach (var name in names)
             {
                 var main = name.Equals(id, StringComparison.OrdinalIgnoreCase);
-                zip.CreateEntryFromFile(Path.Combine(folder, name), main ? id : name);
+                zip.CreateEntryFromFile(Path.Combine(folder, name), main ? id : name, System.IO.Compression.CompressionLevel.NoCompression);
                 if (!main) dependencies.Add(name);
             }
             if (dependencies.Count == 0) return;

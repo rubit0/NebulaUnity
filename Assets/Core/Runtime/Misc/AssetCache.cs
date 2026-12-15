@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Threading.Tasks;
 using Nebula.Shared;
+using Nebula.Shared.API;
 using Newtonsoft.Json;
 using UnityEngine;
 
@@ -57,7 +58,7 @@ namespace Nebula.Runtime.Misc
             var temp = Path.Combine(Root, "." + Guid.NewGuid().ToString("N"));
             try
             {
-                await File.WriteAllTextAsync(temp, JsonConvert.SerializeObject(index, Formatting.Indented));
+                await File.WriteAllTextAsync(temp, JsonConvert.SerializeObject(index, Formatting.None));
                 if (File.Exists(IndexPath)) File.Replace(temp, IndexPath, null);
                 else File.Move(temp, IndexPath);
             }
@@ -134,7 +135,55 @@ namespace Nebula.Runtime.Misc
 
         // Validate the entire package before touching a working version. Keep its directory
         // until the new index has been written so a failed update can be rolled back.
-        internal async Task Install(string id, byte[] bytes, AssetsIndex next = null, Action beforeSwap = null)
+        internal async Task<WebResponse> DownloadAndInstall(string id, string url,
+            Func<string, string, Task<WebResponse>> download, AssetsIndex next = null,
+            Action beforeSwap = null, Func<bool> sessionValid = null)
+        {
+            Directory.CreateDirectory(Root);
+            var path = Path.Combine(Root, "." + Guid.NewGuid().ToString("N") + ".part");
+            try
+            {
+                var response = await download(url, path);
+                if (!response.IsSuccess) return response;
+                if (sessionValid != null && !sessionValid())
+                    return WebResponse.Failed("Authentication changed during download.");
+                await Install(id, path, next, () =>
+                {
+                    if (sessionValid != null && !sessionValid())
+                        throw new InvalidDataException("Authentication changed during extraction.");
+                    beforeSwap?.Invoke();
+                });
+                return response;
+            }
+            finally
+            {
+                try { File.Delete(path); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Debug.LogWarning($"Could not remove temporary Nebula download: {e.Message}");
+                }
+            }
+        }
+
+        internal static void Extract(string archive, string staging, string id)
+        {
+            using var zip = ZipFile.OpenRead(archive);
+            var buffer = new byte[64 * 1024];
+            foreach (var entry in zip.Entries)
+            {
+                if (entry.FullName != PackageLayout.DependenciesFile && !PackageLayout.IsBundleName(entry.FullName))
+                    throw new InvalidDataException("Expected a flat package with bundle files.");
+                using var input = entry.Open();
+                using var output = new FileStream(Path.Combine(staging, entry.FullName), FileMode.CreateNew, FileAccess.Write);
+                int count;
+                while ((count = input.Read(buffer, 0, buffer.Length)) != 0)
+                    output.Write(buffer, 0, count);
+                if (output.Length != entry.Length) throw new InvalidDataException("Truncated package entry.");
+            }
+            ValidatePackage(staging, id);
+        }
+
+        internal async Task Install(string id, string archive, AssetsIndex next = null, Action beforeSwap = null)
         {
             var destination = DirectoryFor(id);
             var staging = Path.Combine(Root, "." + Guid.NewGuid().ToString("N"));
@@ -142,18 +191,12 @@ namespace Nebula.Runtime.Misc
             Directory.CreateDirectory(staging);
             try
             {
-                using (var zip = new ZipArchive(new MemoryStream(bytes, false), ZipArchiveMode.Read))
-                {
-                    foreach (var entry in zip.Entries)
-                    {
-                        if (entry.FullName != PackageLayout.DependenciesFile && !PackageLayout.IsBundleName(entry.FullName))
-                            throw new InvalidDataException("Expected a flat package with bundle files.");
-                        entry.ExtractToFile(Path.Combine(staging, entry.FullName));
-                    }
-                }
-
-                ValidatePackage(staging, id);
-
+#if UNITY_WEBGL && !UNITY_EDITOR
+                Extract(archive, staging, id);
+#else
+                // Only filesystem work leaves the Unity thread. Unload and swap resume on it.
+                await Task.Run(() => Extract(archive, staging, id));
+#endif
                 beforeSwap?.Invoke();
                 if (Directory.Exists(destination)) Directory.Move(destination, backup);
                 try

@@ -44,18 +44,28 @@ namespace Nebula.Runtime.Misc
 
         public static async Task<bool> DownloadAsset(string assetId, string blobUrl)
         {
-            var result = await DownloadFile(blobUrl);
-            if (!result.IsSuccess) return false;
             try
             {
-                await Cache.Install(assetId, result.Content);
-                return true;
+                return (await Cache.DownloadAndInstall(assetId, blobUrl, DownloadToFile)).IsSuccess;
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             {
                 Debug.LogError($"Cannot install bundle: {e.Message}");
                 return false;
             }
+        }
+
+        internal static async Task<WebResponse> DownloadToFile(string url, string path)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            var result = await DownloadFile(url);
+            if (result.IsSuccess) File.WriteAllBytes(path, result.Content);
+            return new WebResponse { IsSuccess = result.IsSuccess, StatusCode = result.StatusCode, ErrorMessage = result.ErrorMessage };
+#else
+            var request = new UnityWebRequest(url, UnityWebRequest.kHttpVerbGET,
+                new DownloadHandlerFile(path) { removeFileOnAbort = true }, null);
+            return await NebulaHttp.Send(request, null);
+#endif
         }
 
         public static async Task<WebResponse<byte[]>> DownloadFile(string url)

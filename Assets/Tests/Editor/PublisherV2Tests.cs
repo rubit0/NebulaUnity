@@ -1,0 +1,220 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Nebula.Editor.V2;
+using Nebula.Shared.V2;
+using NUnit.Framework;
+using Artifact = Nebula.Editor.V2.NebulaPublisher.Artifact;
+using Release = Nebula.Editor.V2.NebulaPublisher.Release;
+
+namespace Nebula.Tests
+{
+    public sealed class PublisherV2Tests
+    {
+        private string _root;
+        private string _jobs;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            _jobs = Path.Combine(_root, "Jobs");
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        }
+
+        private StagedArtifact Stage(string target, params ContentEntry[] entries)
+        {
+            var directory = Path.Combine(_root, target, "content");
+            Directory.CreateDirectory(Path.Combine(directory, "nested"));
+            File.WriteAllText(Path.Combine(directory, "nested", "data"), target);
+            File.WriteAllText(Path.Combine(directory, "manifest"), "fixture");
+            return StagedArtifact.Stage("demo", target, "player-7", directory, Path.Combine(_root, target), entries);
+        }
+
+        [Test]
+        public async Task AddressMapSurvivesStagingAndMustAgreeAcrossTargets()
+        {
+            var entry = new ContentEntry { Address = "seating/chair", Entry = "Chair", Kind = "Furniture",
+                Tags = new[] { "red" }, Meta = { ["displayName"] = "Chair" } };
+            var file = StagedArtifact.Load(Stage("Android", entry).DescriptorPath);
+            var other = Stage("iOS", new ContentEntry { Address = "seating/chair", Entry = "Wrong" });
+            var api = new FakeApi(file);
+            var publisher = new NebulaPublisher(api, _jobs);
+            try
+            {
+                await publisher.PublishAsync("demo", new[] { file, other });
+                Assert.Fail("Inconsistent target maps were accepted.");
+            }
+            catch (InvalidDataException) { }
+            Assert.That(api.Calls, Is.Zero);
+            await publisher.PublishAsync("demo", new[] { file });
+            Assert.That(api.Posted.Single().Address, Is.EqualTo("seating/chair"));
+            Assert.That(api.Posted.Single().Meta["displayName"], Is.EqualTo("Chair"));
+        }
+
+        [Test]
+        public async Task ChangedStagingAndRepeatedTargetsFailBeforeNetworkAccess()
+        {
+            var file = StagedArtifact.Load(Stage("Android").DescriptorPath);
+            using (var zip = ZipFile.OpenRead(file.ZipPath))
+                Assert.That(zip.Entries.Select(e => e.FullName), Is.EquivalentTo(new[] { "nested/data", "manifest" }));
+            var api = new FakeApi(file);
+            var publisher = new NebulaPublisher(api, _jobs);
+            try
+            {
+                await publisher.PublishAsync("demo", new[] { file, file });
+                Assert.Fail("Duplicate targets accepted.");
+            }
+            catch (ArgumentException) { }
+            var bytes = File.ReadAllBytes(file.ZipPath);
+            bytes[0] ^= 1;
+            File.WriteAllBytes(file.ZipPath, bytes);
+            try
+            {
+                await publisher.PublishAsync("demo", new[] { file });
+                Assert.Fail("Changed source accepted.");
+            }
+            catch (InvalidDataException) { }
+            Assert.That(api.Calls, Is.Zero);
+        }
+
+        [Test]
+        public async Task ResumeAfterInterruptionUsesReceiptAndOnlyUploadsPendingTargets()
+        {
+            var files = new[] { Stage("iOS"), Stage("Android") };
+            var api = new FakeApi(files) { InterruptUpload = true, LoseDraftResponse = true, LoseFinalizeResponse = true };
+            try
+            {
+                await new NebulaPublisher(api, _jobs).PublishAsync("demo", files);
+                Assert.Fail("The interrupted upload should stop the job.");
+            }
+            catch (NebulaException ex) { Assert.That(ex.Retryable, Is.True); }
+            Assert.That(api.Finalizes, Is.Zero);
+            Assert.That(Directory.GetFiles(_jobs, "*.json").Length, Is.EqualTo(1));
+            var release = await new NebulaPublisher(api, _jobs).PublishAsync("demo", files.Reverse());
+            Assert.That(release.Id, Is.EqualTo(api.ReleaseId));
+            Assert.That(api.Drafts, Is.EqualTo(1));
+            Assert.That(api.Finalizes, Is.EqualTo(1));
+            Assert.That(api.UploadKeys["Android"].Count, Is.EqualTo(1));
+            Assert.That(api.UploadKeys["iOS"].Count, Is.EqualTo(2));
+            Assert.That(api.UploadKeys["iOS"].Distinct().Count(), Is.EqualTo(1));
+            Assert.That(Directory.GetFiles(_jobs, "*.json"), Is.Empty);
+            Assert.That(api.Promotions, Is.Zero);
+            var result = await release.PromoteAsync(Channel.Dev);
+            Assert.That(result.ReleaseId, Is.EqualTo(api.ReleaseId));
+            Assert.That(api.Promotions, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task UncertainPromotionCannotOverwriteAnInterveningChange()
+        {
+            var api = new FakeApi { InterruptPromotion = true };
+            var publisher = new NebulaPublisher(api, _jobs);
+            try
+            {
+                await publisher.PromoteAsync("demo", api.ReleaseId, Channel.Dev);
+                Assert.Fail("Unconfirmed promotion succeeded.");
+            }
+            catch (NebulaException) { }
+            api.Slot.ETag = "\"changed\"";
+            try
+            {
+                await publisher.PromoteAsync("demo", api.ReleaseId, Channel.Dev);
+                Assert.Fail("Promotion overwrote a changed channel.");
+            }
+            catch (InvalidOperationException) { }
+            Assert.That(api.Promotions, Is.EqualTo(1));
+        }
+
+        private sealed class FakeApi : INebulaApi
+        {
+            public string Endpoint => "https://nebula.invalid/api/v2";
+            public string ReleaseId => _release.Id;
+            public readonly ChannelView Slot = new ChannelView { ETag = "\"initial\"", Channel = "Dev" };
+            public readonly Dictionary<string, List<string>> UploadKeys = new Dictionary<string, List<string>>();
+            public bool InterruptUpload, InterruptPromotion, LoseDraftResponse, LoseFinalizeResponse;
+            public int Calls, Drafts, Finalizes, Promotions;
+            public ContentEntry[] Posted;
+            private readonly Release _release;
+            private string _draftKey;
+
+            public FakeApi(params StagedArtifact[] files)
+            {
+                _release = new Release
+                {
+                    Id = Guid.NewGuid().ToString(), ContainerId = "demo", State = "Draft", Version = 1,
+                    Artifacts = files.Select(file => new Artifact
+                    {
+                        Status = "Pending", Target = file.Target, CompatibilityId = file.CompatibilityId,
+                        ByteLength = file.ByteLength, Sha256 = file.Sha256
+                    }).ToArray()
+                };
+            }
+
+            private static NebulaException Offline() => new NebulaException(0, "networkError", "Offline", true);
+
+            public Task<T> SendAsync<T>(string method, string path, object body = null, string key = null,
+                string ifMatch = null, string uploadFile = null, IProgress<float> progress = null, CancellationToken ct = default)
+            {
+                Calls++;
+                Task<T> Reply(object value) => Task.FromResult((T)value);
+                const string releases = "/containers/demo/releases";
+                if (method != "GET") Assert.That(Guid.TryParseExact(key, "D", out _), Is.True);
+                if (path == "/me") return Reply(new IdentityView { SubjectId = "publisher" });
+                if (path == releases && method == "POST")
+                {
+                    Drafts++;
+                    Posted = (ContentEntry[])body.GetType().GetProperty("entries")?.GetValue(body);
+                    _release.Entries = Posted ?? Array.Empty<ContentEntry>();
+                    _draftKey = key;
+                    if (LoseDraftResponse) throw Offline();
+                    return Reply(_release);
+                }
+                if (method == "GET" && path == "/operations/" + _draftKey)
+                    return Reply(new NebulaPublisher.Receipt { Result = ReleaseId, State = "Succeeded" });
+                if (method == "GET" && path == releases + "/" + ReleaseId) return Reply(_release);
+                if (method == "PUT" && uploadFile != null)
+                {
+                    var artifact = _release.Artifacts.Single(a => path == releases + "/" + ReleaseId +
+                        "/artifacts/" + a.Target + "/" + a.CompatibilityId);
+                    if (!UploadKeys.TryGetValue(artifact.Target, out var keys))
+                        UploadKeys.Add(artifact.Target, keys = new List<string>());
+                    keys.Add(key);
+                    if (InterruptUpload && artifact.Target == "iOS" && keys.Count == 1) throw Offline();
+                    artifact.Status = "Verified";
+                    artifact.ArtifactId = Guid.NewGuid().ToString();
+                    return Reply(artifact);
+                }
+                if (method == "POST" && path == releases + "/" + ReleaseId + "/finalize")
+                {
+                    Assert.That(_release.Artifacts.All(a => a.Status == "Verified"), Is.True);
+                    Finalizes++;
+                    _release.State = "Finalized";
+                    if (LoseFinalizeResponse) throw Offline();
+                    return Reply(_release);
+                }
+                if (path == "/containers/demo/channels/Dev")
+                {
+                    if (method == "PUT")
+                    {
+                        Promotions++;
+                        Assert.That(ifMatch, Is.EqualTo(Slot.ETag));
+                        if (InterruptPromotion) throw Offline();
+                        Slot.ReleaseId = ReleaseId;
+                    }
+                    return Reply(Slot);
+                }
+                throw new InvalidOperationException($"Unexpected request {method} {path}");
+            }
+        }
+    }
+}

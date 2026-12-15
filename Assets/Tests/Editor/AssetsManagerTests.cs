@@ -58,11 +58,12 @@ namespace Nebula.Tests
                 : WebResponse<List<AssetDto>>.Success(_catalog));
         }
 
-        private Task<WebResponse<byte[]>> Download(string url)
+        private Task<WebResponse> Download(string url, string path)
         {
             _downloads++;
             Assert.That(url, Is.EqualTo("https://nebula.invalid/android"));
-            return Task.FromResult(WebResponse<byte[]>.Success(_archive));
+            File.WriteAllBytes(path, _archive);
+            return Task.FromResult(WebResponse.Success());
         }
 
         private static AssetDto Remote(string id = "demo", int version = 1) => new()
@@ -94,6 +95,78 @@ namespace Nebula.Tests
         {
             await _manager.InitAsync();
             _manager.LoginUser("test-token");
+        }
+
+        [Test]
+        public async Task PartialDownloadLeavesNoFiles()
+        {
+            var result = await _cache.DownloadAndInstall("demo", "unused", (_, path) =>
+            {
+                File.WriteAllText(path, "partial");
+                return Task.FromResult(WebResponse.Failed("interrupted"));
+            });
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(Directory.GetFileSystemEntries(_cache.Root), Is.Empty);
+        }
+
+        [Test]
+        public async Task FileHandlerInstallsLocalZipAndDeletesTemporaryCopy()
+        {
+            await _cache.Initialize();
+            var source = Path.Combine(_cache.Root, "source.zip");
+            File.WriteAllBytes(source, _archive);
+            var result = await _cache.DownloadAndInstall("demo", new Uri(source).AbsoluteUri,
+                AssetManagementUtils.DownloadToFile);
+            Assert.That(result.IsSuccess, Is.True, result.ErrorMessage);
+            Assert.That(File.ReadAllText(_cache.BundlePath("demo")), Is.EqualTo("v1"));
+            Assert.That(Directory.GetFiles(_cache.Root, "*.part"), Is.Empty);
+        }
+
+        [Test]
+        public void LargeEntryExtractionUsesBoundedManagedMemory()
+        {
+            var staging = Directory.CreateDirectory(_cache.DirectoryFor("staging"));
+            var archive = Path.Combine(_cache.Root, "large.zip");
+            var block = new byte[65536];
+            const int blocks = 256;
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+            using (var entry = zip.CreateEntry("demo").Open())
+                for (var i = 0; i < blocks; i++) entry.Write(block, 0, block.Length);
+
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            AssetCache.Extract(archive, staging.FullName, "demo");
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.That(allocated, Is.LessThan(1024 * 1024));
+            Assert.That(new FileInfo(Path.Combine(staging.FullName, "demo")).Length, Is.EqualTo(blocks * block.Length));
+        }
+
+        [Test]
+        public async Task MultipartPreservesBinaryPayloadWithBoundedAllocations()
+        {
+            await _cache.Initialize();
+            var archive = Path.Combine(_cache.Root, "large.zip");
+            var body = archive + ".body";
+            const int size = 16 * 1024 * 1024;
+            using (var stream = File.Create(archive))
+            {
+                stream.SetLength(size);
+                stream.Position = size - 1;
+                stream.WriteByte(255);
+            }
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Nebula.Editor.API.ManagementWebService.WriteMultipart(archive, body, RuntimePlatform.Android, "test");
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.That(allocated, Is.LessThan(1024 * 1024));
+            using var input = File.OpenRead(body);
+            var header = new byte[200];
+            input.Read(header, 0, header.Length);
+            var text = System.Text.Encoding.ASCII.GetString(header);
+            Assert.That(text, Does.Contain("name=\"PackagePlatform\"\r\n\r\nAndroid"));
+            Assert.That(text, Does.Contain("name=\"FileMain\"; filename=\"package.zip\""));
+            input.Seek(-13, SeekOrigin.End);
+            Assert.That(input.ReadByte(), Is.EqualTo(255));
+            using var reader = new StreamReader(input);
+            Assert.That(reader.ReadToEnd(), Is.EqualTo("\r\n--test--\r\n"));
         }
 
         [Test]
@@ -252,7 +325,9 @@ namespace Nebula.Tests
         public async Task LegacyIosCacheIsReplacedOnAndroidEvenAtSameVersion()
         {
             await _cache.Initialize();
-            await _cache.Install("demo", _archive);
+            var legacy = Path.Combine(_cache.Root, "legacy.zip");
+            File.WriteAllBytes(legacy, _archive);
+            await _cache.Install("demo", legacy);
             File.WriteAllText(Path.Combine(_cache.Root, "index.json"),
                 "{\"Assets\":[{\"Id\":\"demo\",\"Version\":1,\"Timestamp\":\"1970-01-01T00:01:40Z\"}]}");
             await SignIn();
@@ -310,7 +385,11 @@ namespace Nebula.Tests
         public async Task ConcurrentDownloadsSerializeIndexWrites()
         {
             _manager = new AssetsManager(_settings, RuntimePlatform.Android, _cache, Fetch,
-                url => Task.FromResult(WebResponse<byte[]>.Success(Zip((new Uri(url).Segments.Last(), "body")))));
+                (url, path) =>
+                {
+                    File.WriteAllBytes(path, Zip((new Uri(url).Segments.Last(), "body")));
+                    return Task.FromResult(WebResponse.Success());
+                });
             await SignIn();
             var tasks = new[] { "one", "two", "three" }.Select(id =>
             {
@@ -363,7 +442,7 @@ namespace Nebula.Tests
                 File.WriteAllText(Path.Combine(source, file), file);
             var zip = Path.Combine(source, "package.zip");
             NebulaPackageBuilder.WriteArchive(source, "demo", new[] { "dep.bundle", "demo" }, zip);
-            await _cache.Install("demo", File.ReadAllBytes(zip));
+            await _cache.Install("demo", zip);
             var installed = _cache.DirectoryFor("demo");
             Assert.That(AssetCache.Dependencies(installed, "demo"), Is.EqualTo(new[] { "dep.bundle" }));
             Assert.That(Directory.GetFiles(installed).Length, Is.EqualTo(3));

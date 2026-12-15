@@ -1,5 +1,9 @@
 # Nebula Unity
 
+For a new integration start with **[Nebula 2.0 for Unity](docs/Unity-v2.md)**. The SDK publishes Unity 6.7 Content Directories, reads Production updates and storefront content with a public app key, and supports authenticated access to restricted content.
+
+## Legacy v1 AssetBundle API
+
 Nebula is a Unity package (`com.studio-delatorre.nebula`) that connects Unity projects to a remote **Nebula backend** for publishing and consuming **AssetBundles**. It provides:
 
 - **Runtime client** — authenticate, discover, download, and load asset containers on device or in play mode.
@@ -114,6 +118,10 @@ if (!sync.Failures.ContainsKey(containerId) &&
 
 For a picker, use `FetchAsync()` instead of `SyncAsync()`. Bind the three asset lists after a successful fetch. Check `ResolvePackage(dto).IsSuccess` to decide whether to offer a download. `DownloadAssetAsync(dto)` returns a `WebResponse<Asset>` whose successful `Content` can go directly to `LoadAsset`.
 
+For a single prefab, use `var prefab = await manager.LoadAssetAsync<GameObject>(asset, "Chair");` and instantiate it on demand. Prefer the full asset path when names overlap. This avoids loading every prefab in a container.
+
+Native downloads stage one temporary ZIP alongside the installed content. Allow space for that ZIP, the extracted update and the current version until the swap completes. WebGL retains buffered downloads. Newly published bundles use chunked LZ4 for file-backed loading, which can increase package size. The Editor stages one additional multipart file during upload.
+
 Call `UnloadAsset(asset)` or `UnloadAll()` when the instantiated objects are no longer needed. Both unload with `true`, which also destroys loaded objects. Await in-flight operations first.
 
 See `Assets/Core/Samples/MainSample/DemoAssetManager.cs` for a full UI-driven example.
@@ -184,6 +192,7 @@ For API responses, inspect `IsSuccess`, `ErrorMessage` and `StatusCode` (zero if
 | `Sync()` | `Fetch()` then download all new and updated assets |
 | `DownloadAsset(AssetDto)` | Download one container |
 | `LoadAsset(Asset)` | Load bundle + dependency sub-bundles |
+| `LoadAssetAsync<T>(Asset, name)` | Load one typed object by name or path |
 | `LoadAndInstantiateAll(Asset)` | Load and instantiate all `GameObject` assets |
 | `UnloadAsset(Asset)` | Unload bundle from memory |
 
@@ -308,7 +317,7 @@ Players use `Application.platform`. In the Editor, the four targets above use th
 
 The UPM package root is `Assets/Core/`. Keep development tests and fixtures under `Assets/Tests/`, outside the package. Consumers do not need NUnit or Unity Test Framework.
 
-Run `Nebula.Tests` in the Unity Edit Mode Test Runner. With the project open in Unity and Pipeline installed, the following also runs the explicit bundle round trip. Select an installed target from the table above first. Omit `--include-explicit true` to skip the build.
+Run `Nebula.Tests` in the Unity Edit Mode Test Runner. With the project open in Unity and Pipeline installed, the following runs the explicit legacy bundle and v2 Content Directory round trips. The v2 test temporarily enters Play Mode to register the directory. Select an installed target from the table above first. Omit `--include-explicit true` to skip the build.
 
 ```sh
 unity command test run --mode editor --filter Nebula.Tests --filter-type Assembly --include-explicit true --async-tests true
@@ -317,7 +326,7 @@ unity command test status --id <operation-id>
 
 Tests use isolated temporary storage and do not publish or require backend credentials.
 
-**Version:** see `Assets/Core/package.json` (currently `1.1.2`).
+**Version:** see `Assets/Core/package.json` (currently `2.0.0`).
 
 **Author:** Ruben de la Torre — [GitHub](https://github.com/rubit0/NebulaUnity)
 

@@ -20,7 +20,7 @@ namespace Nebula.Runtime
         private readonly AssetCache _cache;
         private readonly AssetsWebservice _client;
         private readonly Func<Task<WebResponse<List<AssetDto>>>> _fetch;
-        private readonly Func<string, Task<WebResponse<byte[]>>> _download;
+        private readonly Func<string, string, Task<WebResponse>> _download;
         private readonly SemaphoreSlim _operations = new(1, 1);
         private readonly Dictionary<string, LoadedBundle> _loaded = new();
         private readonly List<AssetDto> _available = new();
@@ -45,7 +45,7 @@ namespace Nebula.Runtime
             : this(settings, packagePlatform, AssetManagementUtils.Cache, null, null) { }
 
         internal AssetsManager(NebulaSettings settings, RuntimePlatform platform, AssetCache cache,
-            Func<Task<WebResponse<List<AssetDto>>>> fetch, Func<string, Task<WebResponse<byte[]>>> download)
+            Func<Task<WebResponse<List<AssetDto>>>> fetch, Func<string, string, Task<WebResponse>> download)
         {
             if (!settings) throw new ArgumentNullException(nameof(settings));
             if (!Uri.TryCreate(settings.Endpoint, UriKind.Absolute, out var uri) ||
@@ -54,7 +54,7 @@ namespace Nebula.Runtime
             _client = new AssetsWebservice(settings.Endpoint);
             _cache = cache;
             _fetch = fetch ?? _client.GetAllAssets;
-            _download = download ?? AssetManagementUtils.DownloadFile;
+            _download = download ?? AssetManagementUtils.DownloadToFile;
             PackagePlatform = platform;
         }
 
@@ -286,11 +286,6 @@ namespace Nebula.Runtime
             if (_index.Assets.Any(a => a.Id != dto.Id && string.Equals(a.Id, dto.Id, StringComparison.OrdinalIgnoreCase)))
                 return WebResponse<Asset>.Failed($"Container ID changed case: {dto.Id}.");
             var session = _session;
-            var file = await _download(package.Content.BlobUrl);
-            if (session != _session) return WebResponse<Asset>.Failed("Authentication changed during download.");
-            if (!file.IsSuccess || file.Content == null)
-                return new WebResponse<Asset> { ErrorMessage = file.ErrorMessage ?? "Empty download.", StatusCode = file.StatusCode };
-
             var asset = new Asset
             {
                 Id = dto.Id, Name = dto.Name, Version = dto.Version, Timestamp = dto.Timestamp,
@@ -301,9 +296,13 @@ namespace Nebula.Runtime
             if (index < 0) next.Assets.Add(asset);
             else next.Assets[index] = asset;
 
+            WebResponse file;
             try
             {
-                await _cache.Install(asset.Id, file.Content, next, () => UnloadAsset(asset));
+                file = await _cache.DownloadAndInstall(asset.Id, package.Content.BlobUrl, _download,
+                    next, () => UnloadAsset(asset), () => session == _session);
+                if (!file.IsSuccess)
+                    return new WebResponse<Asset> { ErrorMessage = file.ErrorMessage, StatusCode = file.StatusCode };
             }
             catch (Exception e) when (IsStorageError(e))
             {
@@ -343,6 +342,17 @@ namespace Nebula.Runtime
             _loaded.Add(asset.Id, loaded);
             return loaded.Main;
         }
+
+        /// <summary>Load one named object. Its lifetime follows the containing bundle.</summary>
+        public Task<T> LoadAssetAsync<T>(Asset asset, string name) where T : UnityEngine.Object =>
+            Serialized(async () =>
+            {
+                if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Specify an asset name.", nameof(name));
+                var bundle = await LoadCore(asset);
+                var request = bundle.LoadAssetAsync<T>(name);
+                await request;
+                return request.asset as T ?? throw new KeyNotFoundException($"Missing {typeof(T).Name} '{name}' in {asset.Id}.");
+            });
 
         public Task<List<GameObject>> LoadAndInstantiateAll(Asset asset) =>
             Serialized(async () => await InstantiateAll(await LoadCore(asset)));

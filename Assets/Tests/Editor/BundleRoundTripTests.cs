@@ -38,7 +38,7 @@ namespace Nebula.Tests
                     new AssetBundleBuild { assetBundleName = dependency, assetNames = new[] { "Assets/Tests/Fixtures/Shared.txt" } }
                 };
                 NebulaPackageBuilder.BuildBundles(builds, target, archive);
-                await cache.Install(id, File.ReadAllBytes(archive));
+                await cache.Install(id, archive);
                 var asset = new Asset { Id = id, Platform = platform.ToString() };
                 // A failed main load must release dependencies and leave the manager retryable.
                 var path = cache.BundlePath(id);
@@ -52,8 +52,10 @@ namespace Nebula.Tests
                 Assert.That(manager.LoadedAssets, Is.Empty);
                 Assert.That(AssetBundle.GetAllLoadedAssetBundles().Any(b => b.name == dependency), Is.False);
                 File.Move(path + ".saved", path);
+                var demo = await manager.LoadAssetAsync<TextAsset>(asset, "Demo");
+                Assert.That(demo.text, Is.EqualTo("hello"));
                 var main = await manager.LoadAsset(asset);
-                Assert.That(main.LoadAsset<TextAsset>("Demo").text, Is.EqualTo("hello"));
+                Assert.That(main.LoadAsset<TextAsset>("Demo"), Is.SameAs(demo));
                 Assert.That(await manager.LoadAsset(asset), Is.SameAs(main));
                 Assert.That(manager.LoadedAssets.Count, Is.EqualTo(1));
                 Assert.That(AssetBundle.GetAllLoadedAssetBundles().Any(b => b.name == dependency), Is.True);

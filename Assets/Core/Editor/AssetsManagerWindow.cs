@@ -274,16 +274,14 @@ namespace Nebula.Editor
                 foreach (var target in job.Targets)
                 {
                     UpdateStatus($"Uploading {target}");
-                    var uploaded = await client.AppendPackage(job.ContainerId, job.ReleaseId, new UploadPackageDto
-                    {
-                        FileMain = await File.ReadAllBytesAsync(job.Archive(target)),
-                        PackagePlatform = NebulaPackageBuilder.GetPlatform(target).ToString()
-                    });
+                    var uploaded = await client.AppendPackageFile(job.ContainerId, job.ReleaseId,
+                        job.Archive(target), NebulaPackageBuilder.GetPlatform(target));
                     if (!uploaded.IsSuccess)
                     {
                         UpdateStatus($"Upload failed for {target}: {uploaded.ErrorMessage}. Check release {job.ReleaseId}.");
                         return;
                     }
+                    File.Delete(job.Archive(target));
                     UpdateStatus($"Uploaded {target}");
                 }
                 UpdateStatus($"Completed release {job.ReleaseId}");

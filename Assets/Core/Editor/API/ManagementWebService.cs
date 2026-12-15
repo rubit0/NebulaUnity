@@ -1,3 +1,5 @@
+using System.IO;
+using System.Text;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Nebula.Editor.API.Dtos.Requests;
@@ -61,6 +63,43 @@ namespace Nebula.Editor.API
 
             var request = UnityWebRequest.Post($"{_endpoint}/container/{containerId}/releases", form);
             return NebulaHttp.Send<ReleaseDto>(request, _apiKey);
+        }
+
+        internal async Task<WebResponse<ReleaseDto>> AppendPackageFile(string containerId, string releaseId,
+            string archive, RuntimePlatform platform)
+        {
+            var boundary = "Nebula" + System.Guid.NewGuid().ToString("N");
+            var body = archive + "." + boundary;
+            try
+            {
+                await Task.Run(() => WriteMultipart(archive, body, platform, boundary));
+                var url = $"{_endpoint}/container/{containerId}/releases/{releaseId}/packages";
+                var request = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST,
+                    new DownloadHandlerBuffer(), new UploadHandlerFile(body));
+                request.SetRequestHeader("Content-Type", "multipart/form-data; boundary=" + boundary);
+                return await NebulaHttp.Send<ReleaseDto>(request, _apiKey);
+            }
+            finally
+            {
+                File.Delete(body);
+            }
+        }
+
+        // v1 expects multipart. Keep only the framing and a fixed copy buffer in memory.
+        internal static void WriteMultipart(string archive, string body, RuntimePlatform platform, string boundary)
+        {
+            using var input = File.OpenRead(archive);
+            using var output = new FileStream(body, FileMode.CreateNew, FileAccess.Write);
+            void Write(string value)
+            {
+                var bytes = Encoding.ASCII.GetBytes(value);
+                output.Write(bytes, 0, bytes.Length);
+            }
+            Write($"--{boundary}\r\nContent-Disposition: form-data; name=\"PackagePlatform\"\r\n\r\n{platform}\r\n");
+            Write($"--{boundary}\r\nContent-Disposition: form-data; name=\"FileMain\"; filename=\"package.zip\"\r\n");
+            Write("Content-Type: application/zip\r\n\r\n");
+            input.CopyTo(output, 65536);
+            Write($"\r\n--{boundary}--\r\n");
         }
 
         public Task<WebResponse<ReleaseDto>> AppendPackage(string containerId, string releaseId, UploadPackageDto dto)

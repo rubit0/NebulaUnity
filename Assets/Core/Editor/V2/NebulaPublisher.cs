@@ -34,6 +34,9 @@ namespace Nebula.Editor.V2
     /// <summary>Publishes staged artifacts without moving any channel. Re-run with identical inputs to resume.</summary>
     public sealed class NebulaPublisher
     {
+        private static bool ValidId(string value) =>
+            Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty;
+
         [Preserve]
         internal sealed class Artifact
         {
@@ -44,7 +47,7 @@ namespace Nebula.Editor.V2
             {
                 if (Target != source.Target || CompatibilityId != source.CompatibilityId ||
                     ByteLength != source.ByteLength || Sha256 != source.Sha256 ||
-                    !(Status == "Pending" || Status == "Verified" && Guid.TryParseExact(ArtifactId, "D", out _)))
+                    !(Status == "Pending" || Status == "Verified" && ValidId(ArtifactId)))
                     throw new InvalidDataException($"Artifact does not match the staged {source.Target} ZIP.");
             }
         }
@@ -59,7 +62,7 @@ namespace Nebula.Editor.V2
 
             public void Check(string id, StagedArtifact[] files)
             {
-                if (!Guid.TryParseExact(Id, "D", out _) || ContainerId != id || Artifacts?.Length != files.Length ||
+                if (!ValidId(Id) || ContainerId != id || Artifacts?.Length != files.Length ||
                     Version <= 0 || (State != "Draft" && State != "Finalized"))
                     throw new InvalidDataException("Expected a matching draft or finalized release.");
                 if (NebulaPublication.EntrySignature(Entries) != NebulaPublication.EntrySignature(files[0].Entries))
@@ -133,6 +136,19 @@ namespace Nebula.Editor.V2
             var path = $"/containers/{containerId}/releases";
             var subject = await Subject(ct);
             var journal = Journal(path, request);
+            // Resume an existing pre-normalization journal with its original request.
+            // New jobs use ordinal metadata order, matching the server's replay rules.
+            if (files[0].Entries.Length != 0 && !File.Exists(journal))
+            {
+                var entries = files[0].Entries.Select(e => new ContentEntry
+                {
+                    Address = e.Address, Entry = e.Entry, Kind = e.Kind, Tags = e.Tags,
+                    Meta = e.Meta.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                        .ToDictionary(pair => pair.Key, pair => pair.Value)
+                }).ToArray();
+                request = new { notes, artifacts = declarations, entries };
+                journal = Journal(path, request);
+            }
             using var guard = Lock(journal);
             var resuming = File.Exists(journal);
             var job = Open(journal, subject, files.Length);
@@ -225,7 +241,7 @@ namespace Nebula.Editor.V2
             string expectedETag, CancellationToken ct = default)
         {
             StagedArtifact.CheckContainer(containerId);
-            if (!Guid.TryParseExact(releaseId, "D", out _)) throw new ArgumentException("Invalid release ID.");
+            if (!ValidId(releaseId)) throw new ArgumentException("Invalid release ID.");
             if (!Enum.IsDefined(typeof(Channel), channel)) throw new ArgumentOutOfRangeException(nameof(channel));
             var path = $"/containers/{containerId}/channels/{channel}";
             var body = new { releaseId };
@@ -281,7 +297,7 @@ namespace Nebula.Editor.V2
             Receipt receipt;
             try { receipt = await _api.SendAsync<Receipt>("GET", "/operations/" + key, ct: ct); }
             catch (NebulaException ex) when (ex.Status == 404) { return null; }
-            if (receipt.State != "Succeeded" || !Guid.TryParseExact(receipt.Result, "D", out _))
+            if (receipt.State != "Succeeded" || !ValidId(receipt.Result))
                 throw new InvalidDataException("Draft outcome is still uncertain. Retry with the original inputs.");
             return await GetRelease(path + "/" + receipt.Result, receipt.Result, ct);
         }
@@ -310,9 +326,9 @@ namespace Nebula.Editor.V2
             if (File.Exists(path))
             {
                 var old = JsonConvert.DeserializeObject<Job>(File.ReadAllText(path));
-                if (old == null || old.Subject != subject || !Guid.TryParseExact(old.Key, "D", out _) ||
-                    !Guid.TryParseExact(old.FinalizeKey, "D", out _) || old.UploadKeys?.Length != targets ||
-                    old.UploadKeys.Any(k => !Guid.TryParseExact(k, "D", out _)))
+                if (old == null || old.Subject != subject || !ValidId(old.Key) ||
+                    !ValidId(old.FinalizeKey) || old.UploadKeys?.Length != targets ||
+                    old.UploadKeys.Any(k => !ValidId(k)))
                     throw new InvalidDataException($"Check the pending Nebula job and sign in as its original publisher: {path}");
                 return old;
             }

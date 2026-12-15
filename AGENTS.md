@@ -360,6 +360,8 @@ var response = await client.CreateNewContainer(new CreateContainerDto { Name = "
 | Shared cache | `AssetsManager` | Operations are serialized within one instance only |
 | Legacy aliases | Runtime and Editor | Prefer `LoadedAssets` and `GetAllContainers()` in new code |
 
+For v2, partial resolution misses do not revoke an entire offline package. Only authoritative access changes can do that. Keep logical artifact records separate when ZIP digests match and count identical bytes once for downloads. Publisher retries normalize entry metadata order. Reject empty UUIDs and validate retention names before transferring bytes.
+
 Regression coverage includes platform selection, pending list cleanup, failed fetches, dependency unloading, cache rollback and local packaging. Keep these cases covered when changing the API.
 
 When fixing behavioral bugs, add a brief comment in commit/PR and update this section.

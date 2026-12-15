@@ -41,6 +41,52 @@ namespace Nebula.Tests
         }
 
         [Test]
+        public async Task EmptyReleaseIdCannotStartPromotion()
+        {
+            var api = new FakeApi();
+            var publisher = new NebulaPublisher(api, _jobs);
+            try
+            {
+                await publisher.PromoteAsync("demo", Guid.Empty.ToString(), Channel.Dev);
+                Assert.Fail("Accepted an empty release ID.");
+            }
+            catch (ArgumentException) { }
+            Assert.Zero(api.Calls);
+        }
+
+        [Test]
+        public void EmptyVerifiedArtifactIdIsRejected()
+        {
+            var file = Stage("Android");
+            var artifact = new Artifact
+            {
+                Target = file.Target, CompatibilityId = file.CompatibilityId, ByteLength = file.ByteLength,
+                Sha256 = file.Sha256, Status = "Verified", ArtifactId = Guid.Empty.ToString()
+            };
+            Assert.Throws<InvalidDataException>(() => artifact.Check(file));
+        }
+
+        [Test]
+        public async Task ReorderedEntryMetadataResumesTheSameDraft()
+        {
+            var entry = new ContentEntry { Address = "decor/chair", Entry = "Chair",
+                Meta = { ["z"] = "last", ["a"] = "first" } };
+            var file = Stage("iOS", entry);
+            var api = new FakeApi(file) { InterruptUpload = true };
+            try
+            {
+                await new NebulaPublisher(api, _jobs).PublishAsync("demo", new[] { file });
+                Assert.Fail("Expected interrupted upload.");
+            }
+            catch (NebulaException ex) { Assert.IsTrue(ex.Retryable); }
+            file.Entries[0].Meta = new Dictionary<string, string> { ["a"] = "first", ["z"] = "last" };
+            await new NebulaPublisher(api, _jobs).PublishAsync("demo", new[] { file });
+            Assert.AreEqual(1, api.Drafts);
+            Assert.AreEqual(1, api.UploadKeys["iOS"].Distinct().Count());
+            Assert.IsEmpty(Directory.GetFiles(_jobs, "*.json"));
+        }
+
+        [Test]
         public async Task AddressMapSurvivesStagingAndMustAgreeAcrossTargets()
         {
             var entry = new ContentEntry { Address = "seating/chair", Entry = "Chair", Kind = "Furniture",

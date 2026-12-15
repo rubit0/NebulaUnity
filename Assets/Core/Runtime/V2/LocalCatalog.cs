@@ -133,9 +133,14 @@ namespace Nebula.Runtime.V2
             }
         }
 
-        internal void SetRetention(string name, IEnumerable<Item> items, DateTimeOffset? expires)
+        internal static void ValidateRetentionName(string name)
         {
             if (string.IsNullOrWhiteSpace(name) || name.Length > 128) throw new ArgumentException("Supply a retention name up to 128 characters.");
+        }
+
+        internal void SetRetention(string name, IEnumerable<Item> items, DateTimeOffset? expires)
+        {
+            ValidateRetentionName(name);
             lock (Sync)
             {
                 var state = Read();

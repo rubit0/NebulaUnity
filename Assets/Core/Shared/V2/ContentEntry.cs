@@ -14,13 +14,14 @@ namespace Nebula.Shared.V2
         public string Entry;
         public string Kind = "";
         public string[] Tags = Array.Empty<string>();
+        [UnityEngine.SerializeField]
         public Dictionary<string, string> Meta = new Dictionary<string, string>(StringComparer.Ordinal);
 
         public static bool IsAddress(string value) =>
             !string.IsNullOrEmpty(value) && value.Length <= 160 &&
             Regex.IsMatch(value, @"\A[a-z0-9][a-z0-9_.-]*(/[a-z0-9][a-z0-9_.-]*)*\z");
 
-        private static bool InvalidText(string value, int limit)
+        internal static bool InvalidText(string value, int limit)
         {
             if (string.IsNullOrWhiteSpace(value) || value.Length > limit || value.Trim() != value) return true;
             foreach (var character in value) if (char.IsControl(character)) return true;
@@ -58,7 +59,7 @@ namespace Nebula.Shared.V2
         {
             foreach (var pair in names)
             {
-                if (string.IsNullOrWhiteSpace(pair.Value) || pair.Value.Length > 64)
+                if (ContentEntry.InvalidText(pair.Value, 64))
                     throw new ArgumentException("Supply nonblank kind names of up to 64 characters.");
                 _names.Add(pair.Key, pair.Value);
                 _values.Add(pair.Value, pair.Key);

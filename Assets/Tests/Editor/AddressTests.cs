@@ -23,6 +23,8 @@ namespace Nebula.Tests
             internal string ETag;
             internal string Subject;
             internal Item Package;
+            internal Resolution Batch;
+            internal Item[] SnapshotItems;
             internal byte[] Data;
             internal int ConditionalHits;
 
@@ -62,7 +64,7 @@ namespace Nebula.Tests
                 var value = new Snapshot
                 {
                     Target = "Android", Channel = "Production", CompatibilityId = "player-7", Complete = !Incomplete,
-                    Items = new[] { Package }
+                    Items = SnapshotItems ?? new[] { Package }
                 };
                 return Task.FromResult((false, ETag, (T)(object)value));
             }
@@ -72,7 +74,7 @@ namespace Nebula.Tests
             {
                 object result;
                 if (path == "/me") result = new IdentityView { SubjectId = Subject };
-                else if (path == "/content/resolve") result = new Resolution
+                else if (path == "/content/resolve") result = Batch ?? new Resolution
                 {
                     Items = new[] { Package }, Missing = new[] { "missing", "private" }
                 };
@@ -103,6 +105,84 @@ namespace Nebula.Tests
         }
         private NebulaClient Client(INebulaApi api, Fixture storage) =>
             new NebulaClient(api, "player-7", Channel.Production, "Android", root, storage);
+
+        [TestCase(" Decor")]
+        [TestCase("Decor ")]
+        [TestCase("Dec\tor")]
+        public void KindAliasesMustPassWireValidation(string label)
+        {
+            Assert.Throws<ArgumentException>(() => new KindMap<Channel>(
+                new[] { new KeyValuePair<Channel, string>(Channel.Dev, label) }));
+        }
+
+        [Test]
+        public async Task InconsistentDigestLengthsCannotReplaceValidCatalog()
+        {
+            var f = new Fixture();
+            using var client = Client(f, f);
+            await client.RefreshAsync();
+            f.SnapshotItems = new[] { f.Package, new Item
+            {
+                ContainerId = "other", Name = "Other", Meta = new Dictionary<string, string>(),
+                Version = 1, ArtifactId = Guid.NewGuid().ToString(), ReleaseId = Guid.NewGuid().ToString(),
+                ByteLength = f.Data.Length + 1, Sha256 = f.Package.Sha256
+            } };
+            try { await client.RefreshAsync(); Assert.Fail("Accepted conflicting ZIP lengths."); }
+            catch (InvalidDataException) { }
+            Assert.AreEqual(1, client.Catalog.Count);
+            Assert.AreEqual("room", client.Catalog.Single().Key);
+        }
+
+        [Test]
+        public async Task PartialMissDoesNotEvictUnrelatedEntriesOrOfflineInstallation()
+        {
+            var f = new Fixture { Batch = new Resolution { Items = Array.Empty<Item>(), Missing = new[] { "decor/seat-1" } } };
+            using var client = Client(f, f);
+            await client.RefreshAsync();
+            await client.DownloadAsync(new[] { "decor/seat-2" });
+            var result = await client.ResolveAsync(new[] { "decor/seat-1" });
+            Assert.That(result.Missing, Is.EqualTo(new[] { "decor/seat-1" }));
+            Assert.IsTrue(client.IsInstalled("decor/seat-2"));
+            using var offline = Client(new NebulaApi(f.Endpoint, "app_public"), f);
+            await offline.InitializeAsync();
+            Assert.IsTrue(offline.IsInstalled("decor/seat-2"));
+        }
+
+        [Test]
+        public async Task TwoDescriptorsSharingBytesNeedOnlyOneTransferAndOneBudgetReservation()
+        {
+            var f = new Fixture();
+            var other = new Item
+            {
+                ContainerId = "other", Name = "Other", Meta = new Dictionary<string, string>(),
+                Version = 1, ArtifactId = Guid.NewGuid().ToString(), ReleaseId = Guid.NewGuid().ToString(),
+                PublicOffline = true, ByteLength = f.Data.Length, Sha256 = f.Package.Sha256,
+                Entries = new[] { new ContentEntry { Address = "other/chair", Entry = "Chair" } }
+            };
+            f.SnapshotItems = new[] { f.Package, other };
+            using var client = Client(f, f);
+            client.CacheBudgetBytes = f.Data.Length;
+            await client.RefreshAsync();
+            var addresses = new[] { "decor/seat-1", "other/chair" };
+            Assert.AreEqual(f.Data.Length, await client.GetDownloadSizeAsync(addresses));
+            await client.DownloadAsync(addresses);
+            Assert.AreEqual(1, f.Transfers);
+            using var offline = Client(new NebulaApi(f.Endpoint, "app_public"), f);
+            await offline.InitializeAsync();
+            Assert.AreEqual(2, offline.Catalog.Count);
+        }
+
+        [Test]
+        public async Task InvalidRetentionNameFailsBeforeAnyDownload()
+        {
+            var f = new Fixture();
+            using var client = Client(f, f);
+            await client.RefreshAsync();
+            try { await client.RetainAsync(" ", new[] { "decor/seat-1" }); Assert.Fail("Accepted blank name."); }
+            catch (ArgumentException) { }
+            Assert.Zero(f.Transfers);
+            Assert.Zero(client.CachedBytes);
+        }
 
         [Test]
         public async Task DiscoveryBatchOfflineAndInterruptedUpgrade()

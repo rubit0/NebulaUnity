@@ -63,7 +63,9 @@ namespace Nebula.Runtime.V2
             var unique = found.Values.GroupBy(v => v.ArtifactId).Select(g => g.First()).ToArray();
             Packages = unique.Select(i => i.Package).ToArray();
             PackageBytes = unique.Sum(i => i.PackageBytes);
-            DownloadBytes = unique.Where(i => !i.IsInstalled).Sum(i => i.PackageBytes);
+            // The index needs every logical artifact, but storage is keyed by ZIP digest.
+            DownloadBytes = unique.Where(i => !i.IsInstalled).GroupBy(i => i.Package.Sha256)
+                .Sum(group => group.First().PackageBytes);
         }
 
         internal void RequireComplete()
@@ -131,9 +133,13 @@ namespace Nebula.Runtime.V2
         {
             var addresses = new HashSet<string>(StringComparer.Ordinal);
             var packages = new HashSet<string>(StringComparer.Ordinal);
+            var lengths = new Dictionary<string, long>(StringComparer.Ordinal);
             foreach (var item in items)
             {
                 if (!packages.Add(item.ArtifactId)) throw new InvalidDataException("Duplicate package.");
+                if (lengths.TryGetValue(item.Sha256, out var length) && length != item.ByteLength)
+                    throw new InvalidDataException("Conflicting lengths for the same digest.");
+                lengths[item.Sha256] = item.ByteLength;
                 foreach (var entry in item.Entries)
                     if (!addresses.Add(entry.Address)) throw new InvalidDataException("Ambiguous content address.");
             }
@@ -184,10 +190,10 @@ namespace Nebula.Runtime.V2
                     if (!remaining.Remove(missing)) throw new InvalidDataException("Invalid missing address list.");
                 if (remaining.Count != 0) throw new InvalidDataException("Missing resolution results.");
                 CheckUnique(next.Values);
-                foreach (var package in next.Values.Where(p => p.Entries.Any(e => result.Missing.Contains(e.Address))).ToArray())
-                    next.Remove(package.ContainerId);
-                _cache.ReconcilePublic(i => !i.Entries.Any(e => result.Missing.Contains(e.Address)) &&
-                    (!next.TryGetValue(i.ContainerId, out var item) || item.PublicOffline), result.Items);
+                // Missing addresses do not identify revoked packages. Only explicit policy
+                // changes in returned items can invalidate offline access in a partial response.
+                _cache.ReconcilePublic(i => !containers.Contains(i.ContainerId) || next[i.ContainerId].PublicOffline,
+                    result.Items);
                 _current = next;
                 _etag = null;
                 return new ContentBatch(found, result.Missing);
@@ -241,6 +247,7 @@ namespace Nebula.Runtime.V2
         public async Task RetainAsync(string name, IEnumerable<string> addresses, DateTimeOffset? expires = null,
             CancellationToken ct = default)
         {
+            ArtifactCache.ValidateRetentionName(name);
             var plan = await PlanAsync(addresses, ct);
             using var reservation = _cache.Reserve(plan.Packages);
             await DownloadPlanAsync(plan, null, ct);

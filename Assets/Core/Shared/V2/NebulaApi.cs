@@ -23,6 +23,19 @@ namespace Nebula.Shared.V2
     {
         public string SubjectId, Kind;
         public string[] Permissions, Channels, ContainerIds;
+        public bool AllContainers;
+
+        public bool CanPublishTo(string containerId, string permission = "publish")
+        {
+            if (string.IsNullOrWhiteSpace(containerId) || Permissions == null ||
+                Array.IndexOf(Permissions, permission) < 0 || (Kind != "User" && Kind != "Publishing"))
+                return false;
+            var administrator = Kind == "User" && Array.IndexOf(Permissions, "administrator") >= 0;
+            if (permission == "promoteProduction") return administrator;
+            if (permission != "publish" && permission != "promoteDev") return false;
+            return administrator || AllContainers ||
+                (ContainerIds != null && Array.IndexOf(ContainerIds, containerId) >= 0);
+        }
     }
 
     [Preserve]
@@ -100,7 +113,7 @@ namespace Nebula.Shared.V2
 
         public string Endpoint { get; }
 
-        /// <summary>Pass the server base URL and a public app key, a server-only service key or an active session.</summary>
+        /// <summary>Pass the server base URL and a public app key, an Editor-only Publishing key or an active session.</summary>
         public NebulaApi(string endpoint, string credential) : this(endpoint)
         {
             if (string.IsNullOrWhiteSpace(credential)) throw new ArgumentException("Supply an app key or session.", nameof(credential));

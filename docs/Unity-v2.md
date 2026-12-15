@@ -1,16 +1,30 @@
 # Nebula 2.0 for Unity
 
-Install `com.studio-delatorre.nebula` from `Assets/Core` in a Unity 6000.7.0f1 or newer project. Enable the v2 publication service. Start with one target, a container, one catalog and one prefab. The existing Assets Manager window and Main Sample use the legacy AssetBundle service. V2 has separate namespaces, storage and credentials.
+Install `com.studio-delatorre.nebula` from `Assets/Core` in a Unity 6000.7.0f1 or newer project. Enable the v2 publication service. Start with one target, a container, one catalog and one prefab. The [Main Sample](../README.md#try-the-sample) uses Production and previews prefabs by address.
 
 ## Public updates and store previews
 
-An administrator creates an **App** credential with `POST /api/v2/credentials` using an authenticated admin session, a new UUID in `Idempotency-Key`, and a JSON body like this one. Replace the ID with the container's actual ID.
+Sign in as an Administrator at `/Administrator`. To issue an App key through the API, send an authenticated `POST /api/v2/credentials` with a fresh UUID in `Idempotency-Key`.
 
 ```json
-{"kind":"App","name":"Gallery previews","containerIds":["gallery"]}
+{"kind":"App","name":"Gallery previews"}
 ```
 
-Save the returned `key`. Only include containers whose access group lists are empty. This key is safe to distribute only for content intended to be public. Anyone who extracts it can read the same Production assets. Publish product previews here. Use authenticated access groups and server-verified entitlements for purchases. Never ship service, publisher or administrator credentials.
+Save the returned key once. Every App key reads all current and future public Production containers. Omit both scope fields. An empty `containerIds` array on an App identity is expected. Anyone who extracts the key can read the same content. Use access groups and server-verified entitlements for purchases.
+
+## Publishing permissions
+
+An Artist signs in with a User session. A Publishing key has kind `Publishing`, prefix `pub_` and subject `publishing:<id>`. Check `IdentityView.CanPublishTo(containerId, permission)`. Either `allContainers` covers current and future containers or `containerIds` lists individual assignments. Scope still requires the action permission. Administrator sessions receive `administrator` and can promote Production. Tester grants Dev read eligibility subject to content access.
+
+Issue Publishing or Integration keys with a lifetime of 1–365 days and exactly one scope, either `"allContainers":true` or a list of 1–100 container IDs. For example, a build credential for one container uses
+
+```json
+{"kind":"Publishing","name":"Gallery CI","lifetimeDays":90,"containerIds":["gallery"]}
+```
+
+Keep these keys outside the Unity project. Publishing credentials publish and promote Dev. The game backend uses Integration credentials for delegated access.
+
+## Player example
 
 The following code runs in a player or Play Mode. Supply your HTTPS base URL, app key and the same compatibility ID used to build the content. The target follows the active Android, iOS, WebGL or VisionOS profile.
 
@@ -35,6 +49,20 @@ public static class StorePreview
 For normal gameplay keep one client for each active identity and call it on Unity's main thread. The SDK initializes on first use. Call `await client.InitializeAsync(ct)` to read public installations before a network request. With an app key this also works on a cold offline start. Public offline content can outlive key expiry or revocation while offline. After an authoritative removal, a new acquisition is denied. Account-bound and delegated clients need a live identity. Protected opens check the server. Never rely on app keys or cached files as a purchase boundary.
 
 ## Discover, download and retain
+
+For one address, pass a string directly to `GetDownloadSizeAsync`, `DownloadAsync` or `RetainAsync`. Loading automatically downloads missing content. For example, a prefab browser can pass the selected `ContentInfo` from `Find` or `ResolveAsync(...).Found` directly to a preview method.
+
+```csharp
+async Task PreviewAsync(ContentInfo selected, Task previewClosed, CancellationToken ct)
+{
+    await using var instance = await selected.InstantiateAsync(ct: ct);
+    await previewClosed;
+}
+```
+
+Use `selected.LoadAsync<T>()` for data and `selected.AcquireAsync()` for a reusable handle. Dispose each with `await using`. If a refresh replaces the selected release, pick a fresh result before opening it. Use the address-based client methods to follow the current release automatically.
+
+For a group of assets, pass their addresses together so shared downloads count once.
 
 ```csharp
 await client.RefreshAsync(ct);
@@ -98,9 +126,9 @@ If the game already has accounts, its trusted application backend can verify pur
 
 ## Build and publish
 
-1. Use a saved `NebulaPublication` with stable addresses. For older addressless content the builder also accepts a **Nebula → Content Catalog** asset with a container ID and saved loadable references. A catalog is the sole root of each Content Directory.
+1. Use a saved `NebulaPublication` with stable addresses. For addressless v2 content the builder also accepts a **Nebula → Content Catalog** asset with a container ID and saved loadable references. A catalog is the sole root of each Content Directory.
 2. Select the corresponding build profile. Share a player compatibility ID across the build and runtime configuration. Change it when serialized layouts, Unity versions, target profiles or supported shaders become incompatible. Qualify runtime types and shader stripping on the target player before promotion.
-3. In an Editor-only assembly use the following workflow. Read the Service key from a CI secret or equivalent out-of-project store. It must include this container. Service keys publish and promote to Dev. A human admin explicitly promotes to Production.
+3. In an Editor-only assembly use the following workflow. Read the Publishing key from a CI secret with access to the selected container.
 
 ```csharp
 using Nebula.Editor.V2;
@@ -109,13 +137,13 @@ using UnityEditor;
 
 var artifact = ContentDirectoryBuilder.Build(publication,
     EditorUserBuildSettings.activeBuildTarget, "gallery-player-7");
-var publisher = new NebulaPublisher(new NebulaApi(endpoint, serviceKey));
+var publisher = NebulaPublisher.FromPublishingKey(endpoint, publishingKey);
 var release = await publisher.PublishAsync(publication.ContainerId,
     new[] { artifact }, "New chair", progress, ct);
 await release.PromoteAsync(Channel.Dev, ct);
 ```
 
-Here `progress` is an optional `IProgress<float>`. Finalization leaves both channels unchanged. To promote after testing, sign in as an admin and call `await new NebulaPublisher(adminApi).PromoteAsync(containerId, releaseId, Channel.Production, ct)`. Re-select a previous finalized release for rollback. Review the current channel if another publisher changed it.
+Here `progress` is an optional `IProgress<float>`. Finalization leaves both channels unchanged. To promote after testing, sign in as an Administrator and call `await new NebulaPublisher(adminApi).PromoteAsync(containerId, releaseId, Channel.Production, ct)`. Re-select a previous finalized release for rollback. Review the current channel if another publisher changed it.
 
 For multiple targets build each in its own workspace using Unity batch mode. Run against a checkout not already open in the Editor.
 

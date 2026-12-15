@@ -71,7 +71,7 @@ namespace Nebula.Editor.V2
         {
             if (!source || !EditorUtility.IsPersistent(source) || source is MonoScript || source is Component ||
                 source is NebulaPublication || source is NebulaCatalog || source is DefaultAsset ||
-                source is Nebula.Shared.NebulaSettings || source is Nebula.Shared.AssetProxy ||
+                source is Nebula.Shared.NebulaSettings ||
                 !LoadableObjectIdEditorUtility.CreateLoadableObjectId(source).IsValid)
                 throw new InvalidDataException("Choose a saved runtime asset in the Project window.");
             if (source is SceneAsset)

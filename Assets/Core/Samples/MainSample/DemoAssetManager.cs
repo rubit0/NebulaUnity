@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Nebula.Runtime;
-using Nebula.Runtime.API.Dtos;
-using Nebula.Runtime.Misc;
+using Nebula.Runtime.V2;
+using Nebula.Shared.V2;
+using System.Threading;
 using Nebula.Shared;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -16,22 +16,24 @@ namespace Nebula.Sample.Demo
     {
         [SerializeField] private NebulaSettings settings;
 
-        private sealed class Bundle
-        {
-            public Asset Local;
-            public AssetDto Remote;
-            public string Action => Remote == null ? "Instantiate" : Local == null ? "Download" : "Update";
-            public string State => Remote == null ? "Ready" : Local == null ? "Remote" : "Update available";
-        }
-
-        private readonly List<Bundle> _bundles = new();
-        private AssetsManager _manager;
+        private readonly List<ContentInfo> _entries = new();
+        private NebulaClient _client;
+        private NebulaInstance _preview;
+        private CancellationToken _lifetime;
         private VisualElement _root;
         private ListView _list;
         private int _version = -1;
         private bool _busy;
-        private bool _signedIn;
-        private string _message = "Opening library…";
+        private bool _signedIn => _client != null;
+        private string _message = "Use an App key or a user account.";
+
+        private void Awake() => _lifetime = destroyCancellationToken;
+
+        private async void OnDestroy()
+        {
+            _client?.Dispose();
+            await ClosePreview();
+        }
 
         private void OnEnable() => GetComponent<PanelRenderer>().RegisterUIReloadCallback(Bind);
         private void OnDisable() => GetComponent<PanelRenderer>().UnregisterUIReloadCallback(Bind);
@@ -44,12 +46,14 @@ namespace Nebula.Sample.Demo
             var screen = root.Q("screen");
             screen.RegisterCallback<GeometryChangedEvent>(e =>
                 screen.EnableInClassList("compact", e.newRect.height < 410 || e.newRect.width < 380));
-            _list = root.Q<ListView>("bundles");
+            _list = root.Q<ListView>("entries");
             _list.makeItem = MakeRow;
             _list.bindItem = BindRow;
-            _list.itemsSource = _bundles;
+            _list.itemsSource = _entries;
             _list.selectionChanged += _ => UpdateAction();
-            root.Q<Button>("sign-in").clicked += () => Run("Signing in…", Login);
+            root.Q<Button>("public").clicked += () => Run("Opening…", () => Connect(true));
+            root.Q<Button>("exit").clicked += () => Run("Closing…", SignOut);
+            root.Q<Button>("sign-in").clicked += () => Run("Signing in…", () => Connect(false));
             root.Q<Button>("fetch").clicked += () => Run("Refreshing…", Refresh);
             root.Q<Button>("clear").clicked += () => Run("Clearing cache…", Clear);
             root.Q<Button>("action").clicked += () => Run("Working…", ApplySelection);
@@ -60,10 +64,10 @@ namespace Nebula.Sample.Demo
         {
             var row = new VisualElement();
             row.AddToClassList("row");
-            row.AddToClassList("bundle");
+            row.AddToClassList("entry");
             var name = new Label { enableRichText = false };
             name.AddToClassList("grow");
-            name.AddToClassList("bundle-name");
+            name.AddToClassList("entry-name");
             row.Add(name);
             var state = new Label();
             state.AddToClassList("state");
@@ -73,88 +77,93 @@ namespace Nebula.Sample.Demo
 
         private void BindRow(VisualElement row, int index)
         {
-            var bundle = _bundles[index];
-            ((Label)row[0]).text = bundle.Local?.Name ?? bundle.Remote?.Name ?? bundle.Local?.Id ?? bundle.Remote?.Id;
-            ((Label)row[1]).text = bundle.State;
+            var entry = _entries[index];
+            ((Label)row[0]).text = entry.Address;
+            ((Label)row[1]).text = entry.IsInstalled ? "Installed" : "Remote";
         }
 
-        private void Start() => Run("Opening library…", Initialize);
-
-        private async Task Initialize()
+        private async Task Connect(bool useApp)
         {
-            _manager = new AssetsManager(settings);
-            await _manager.InitAsync();
-            _signedIn = _manager.IsAuthenticated;
-            if (_signedIn) await Refresh();
-        }
-
-        private async Task Login()
-        {
-            var email = _root.Q<TextField>("email").value.Trim();
-            var password = _root.Q<TextField>("password");
-            if (email.Length == 0 || string.IsNullOrEmpty(password.value))
+            if (!settings) throw new InvalidOperationException("Assign a Nebula Settings asset.");
+            var profile = _root.Q<TextField>("profile").value.Trim();
+            var secret = _root.Q<TextField>(useApp ? "app-key" : "password");
+            var value = secret.value;
+            var code = _root.Q<TextField>("code").value;
+            secret.value = "";
+            _root.Q<TextField>("code").value = "";
+            if (useApp && !value.StartsWith("app_", StringComparison.Ordinal))
+                throw new ArgumentException("Enter a public App key.");
+            var api = useApp ? new NebulaApi(settings.Endpoint, value.Trim()) :
+                await NebulaApi.LoginAsync(settings.Endpoint, _root.Q<TextField>("email").value.Trim(),
+                    value, string.IsNullOrWhiteSpace(code) ? null : code.Trim(), _lifetime);
+            _lifetime.ThrowIfCancellationRequested();
+            _client = new NebulaClient(api, profile);
+            try
             {
-                _message = "Enter your email and password.";
-                return;
+                await _client.InitializeAsync(_lifetime);
+                Populate();
+                await Refresh();
             }
-            var login = await _manager.LoginAsync(email, password.value);
-            _signedIn = login.IsSuccess;
-            password.value = "";
-            if (_signedIn) await Refresh();
-            else _message = login.StatusCode == 401 ? "Check your email and password." : login.ErrorMessage;
+            catch
+            {
+                if (_entries.Count == 0) await SignOut();
+                throw;
+            }
         }
 
         private async Task Refresh()
         {
-            var result = await _manager.FetchAsync();
-            if (result.StatusCode == 401)
-            {
-                _signedIn = false;
-                _message = "Session expired. Sign in again.";
-                return;
-            }
-            if (!result.IsSuccess) _message = result.ErrorMessage;
+            await _client.RefreshAsync(_lifetime);
             Populate();
         }
 
         private void Populate()
         {
-            if (!this) return;
+            _entries.Clear();
+            _entries.AddRange(_client.Find());
             _list.ClearSelection();
-            _bundles.Clear();
-            foreach (var asset in _manager.LocalAssets)
-                _bundles.Add(new Bundle { Local = asset, Remote = _manager.UpdateableAssets.FirstOrDefault(a => a.Id == asset.Id) });
-            foreach (var remote in _manager.AvailableRemoteAssets)
-                _bundles.Add(new Bundle { Remote = remote });
-            _list.RefreshItems();
+            _list.Rebuild();
+            _message = _entries.Count == 0 ? "No compatible Production content." : "Select an address to install or preview.";
         }
 
         private async Task ApplySelection()
         {
-            if (_list.selectedItem is not Bundle bundle) return;
-            if (bundle.Remote == null)
+            if (_list.selectedItem is not ContentInfo entry) return;
+            await ClosePreview();
+            var preview = await entry.InstantiateAsync(ct: _lifetime);
+            if (_lifetime.IsCancellationRequested) await preview.DisposeAsync();
+            else
             {
-                await _manager.LoadAndInstantiateAll(bundle.Local);
-                return;
+                _preview = preview;
+                _list.RefreshItems();
             }
-            var result = await _manager.DownloadAssetAsync(bundle.Remote);
-            if (!result.IsSuccess)
-            {
-                _message = result.ErrorMessage;
-                return;
-            }
-            bundle.Local = result.Content;
-            bundle.Remote = null;
-            if (this) _list.RefreshItems();
+            _message = "Previewing " + entry.Address;
         }
 
-        private void OnDestroy() => _manager?.UnloadAll();
+        private async Task ClosePreview()
+        {
+            var preview = _preview;
+            _preview = null;
+            if (preview != null) await preview.DisposeAsync();
+        }
 
         private async Task Clear()
         {
-            _manager.UnloadAll();
-            await AssetManagementUtils.ClearAllAssets();
-            await Initialize();
+            await ClosePreview();
+            var freed = await _client.TrimAsync(true, _lifetime);
+            _list.RefreshItems();
+            _message = $"Freed {freed / 1048576d:F1} MiB of unpinned content.";
+        }
+
+        private async Task SignOut()
+        {
+            await ClosePreview();
+            _client?.Dispose();
+            _client = null;
+            _entries.Clear();
+            _list.ClearSelection();
+            _list.Rebuild();
+            _message = "Signed out.";
         }
 
         private async void Run(string status, Func<Task> operation)
@@ -168,11 +177,14 @@ namespace Nebula.Sample.Demo
                 _message = "";
                 await operation();
             }
-            catch (Exception error)
+            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+            catch (NebulaException error) when (error.Status == 401 || error.Status == 403)
             {
-                Debug.LogException(error);
-                _message = "Unable to finish. Check the console for details.";
+                await SignOut();
+                _message = "Access denied. Check your credentials.";
             }
+            catch (InvalidCastException) { _message = "This sample previews GameObject prefabs only."; }
+            catch (Exception error) { _message = error.Message; }
             finally
             {
                 _busy = false;
@@ -194,11 +206,10 @@ namespace Nebula.Sample.Demo
 
         private void UpdateAction()
         {
-            var selected = _list.selectedItem as Bundle;
+            var selected = _list.selectedItem as ContentInfo;
             var button = _root.Q<Button>("action");
-            var supported = selected?.Remote == null || _manager.ResolvePackage(selected.Remote).IsSuccess;
-            button.text = supported ? selected?.Action ?? "Select a bundle" : $"Unavailable for {_manager.PackagePlatform}";
-            button.SetEnabled(selected != null && supported && !_busy);
+            button.text = selected == null ? "Select content" : selected.IsInstalled ? "Preview" : "Download & preview";
+            button.SetEnabled(selected != null && !_busy);
         }
     }
 }

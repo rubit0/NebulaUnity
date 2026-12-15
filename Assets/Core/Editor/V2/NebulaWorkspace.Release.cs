@@ -33,8 +33,7 @@ namespace Nebula.Editor.V2
         [NonSerialized] private string impact;
 
         internal static bool Allowed(IdentityView user, string permission, string id) =>
-            user?.Permissions != null && user.Permissions.Contains(permission) &&
-            (user.Permissions.Contains("admin") || user.ContainerIds?.Contains(id) == true);
+            user?.CanPublishTo(id, permission) == true;
 
         private void Status(string text, bool warn = false)
         {

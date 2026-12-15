@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Collections;
 using System.Threading;
 using System.Threading.Tasks;
@@ -308,7 +309,9 @@ namespace Nebula.Tests
             using var client = new NebulaClient(api, "fixture", Channel.Production, staged.Target, root, null);
             await client.InitializeAsync();
             Assert.That(client.IsInstalled("decor/chair"), Is.True);
-            await using var room = await client.LoadAsync<NebulaSceneReference>("rooms/demo");
+            var entries = client.Find().ToDictionary(entry => entry.Address);
+            await using var room = await entries["rooms/demo"].LoadAsync<NebulaSceneReference>();
+            await using var secondChair = await entries["decor/chair"].InstantiateAsync();
             await using var chair = await client.InstantiateAsync("decor/chair");
             Assert.That(room.Value.Scene.IsValid, Is.True);
             Assert.That(chair.Value.name, Does.StartWith("Chair"));

@@ -2,24 +2,32 @@
     <Style src="Browser.uss" />
     <ui:VisualElement name="screen">
         <ui:VisualElement name="card">
-            <ui:Label text="NEBULA    /    ASSETS" class="brand" />
-            <ui:VisualElement name="login">
-                <ui:Label text="Sign in" class="heading" />
+            <ui:Label text="NEBULA    /    PRODUCTION" class="brand" />
+            <ui:ScrollView name="login">
+                <ui:Label text="Content browser" class="heading" />
+                <ui:Label text="Compatibility ID" />
+                <ui:TextField name="profile" value="sample-1" />
+                <ui:Label text="Public App key" />
+                <ui:TextField name="app-key" password="true" />
+                <ui:Button name="public" text="Browse public content" class="primary" />
+                <ui:Label text="Or sign in with an account" />
                 <ui:Label text="Email" />
                 <ui:TextField name="email" />
                 <ui:Label text="Password" />
                 <ui:TextField name="password" password="true" />
+                <ui:TextField name="code" label="MFA code (optional)" />
                 <ui:Button name="sign-in" text="Sign in" class="primary" />
-            </ui:VisualElement>
+            </ui:ScrollView>
             <ui:VisualElement name="library">
                 <ui:VisualElement class="row">
-                    <ui:Label text="Asset bundles" class="heading grow" />
+                    <ui:Label text="Content" class="heading grow" />
+                    <ui:Button name="exit" text="Sign out" />
                     <ui:Button name="fetch" text="Refresh" />
                 </ui:VisualElement>
-                <ui:ListView name="bundles" fixed-item-height="50" selection-type="Single" />
+                <ui:ListView name="entries" fixed-item-height="50" selection-type="Single" />
                 <ui:VisualElement class="row">
-                    <ui:Button name="clear" text="Clear cache" />
-                    <ui:Button name="action" text="Select a bundle" class="primary grow" />
+                    <ui:Button name="clear" text="Trim cache" />
+                    <ui:Button name="action" text="Select content" class="primary grow" />
                 </ui:VisualElement>
             </ui:VisualElement>
             <ui:Label name="status" enable-rich-text="false" text="Opening library…" />

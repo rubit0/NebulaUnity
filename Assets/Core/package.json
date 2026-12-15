@@ -2,12 +2,11 @@
   "name": "com.studio-delatorre.nebula",
   "version": "2.0.0",
   "displayName": "Nebula",
-  "description": "Publish and stream Unity Content Directories with Nebula v2. Includes legacy AssetBundle support.",
+  "description": "Publish and stream Unity Content Directories with Nebula v2.",
   "unity": "6000.7",
   "unityRelease": "0f1",
   "keywords": [
     "unity",
-    "AssetBundle",
     "Content Directory",
     "cloud"
   ],
@@ -22,7 +21,7 @@
   "samples": [
     {
       "displayName": "Main Sample",
-      "description": "The legacy v1 sample lists and downloads AssetBundles.",
+      "description": "Browse Production content and preview prefabs by address with UI Toolkit.",
       "path": "Samples~/MainSample"
     }
   ]

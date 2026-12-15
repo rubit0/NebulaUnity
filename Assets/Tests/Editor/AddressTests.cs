@@ -106,6 +106,25 @@ namespace Nebula.Tests
         private NebulaClient Client(INebulaApi api, Fixture storage) =>
             new NebulaClient(api, "player-7", Channel.Production, "Android", root, storage);
 
+        [Test]
+        public async Task SingleAddressSharesDownloadsAndOldSelectionCannotOpenNewRevision()
+        {
+            var f = new Fixture();
+            using var client = Client(f, f);
+            await client.RefreshAsync();
+            var entry = client.Find().First();
+            Assert.AreEqual(f.Data.Length, await client.GetDownloadSizeAsync(entry.Address));
+            await client.DownloadAsync(entry.Address);
+            await client.RetainAsync("seat", entry.Address);
+            Assert.Zero(await client.TrimAsync(true));
+            Assert.Zero(await client.GetDownloadSizeAsync(entry.Address));
+            f.Change(2);
+            await client.RefreshAsync();
+            try { await using var unexpected = await entry.AcquireAsync(); Assert.Fail("Opened stale content."); }
+            catch (InvalidOperationException ex) { StringAssert.Contains("Refresh", ex.Message); }
+            Assert.AreEqual(1, f.Transfers);
+        }
+
         [TestCase(" Decor")]
         [TestCase("Decor ")]
         [TestCase("Dec\tor")]

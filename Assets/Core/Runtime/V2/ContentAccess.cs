@@ -46,6 +46,16 @@ namespace Nebula.Runtime.V2
 
         public Task<InstalledContent> InstallAsync(IProgress<float> progress = null, CancellationToken ct = default) =>
             _owner.InstallAsync(Package, progress, ct);
+
+        /// <summary>Open this exact catalog revision. Refresh the selection if the release changed.</summary>
+        public Task<ContentHandle> AcquireAsync(CancellationToken ct = default) =>
+            _owner.OpenEntryAsync(this, ct);
+
+        public async Task<NebulaAsset<T>> LoadAsync<T>(CancellationToken ct = default) where T : Object =>
+            await NebulaClient.LoadOwnedAsync<T>(await AcquireAsync(ct), ct);
+
+        public async Task<NebulaInstance> InstantiateAsync(Transform parent = null, CancellationToken ct = default) =>
+            await NebulaClient.InstantiateOwnedAsync(await AcquireAsync(ct), parent, ct);
     }
 
     public sealed class ContentBatch
@@ -220,6 +230,9 @@ namespace Nebula.Runtime.V2
             return new ContentBatch(found, Array.Empty<string>());
         }
 
+        public Task<long> GetDownloadSizeAsync(string address, CancellationToken ct = default) =>
+            GetDownloadSizeAsync(new[] { address }, ct);
+
         public async Task<long> GetDownloadSizeAsync(IEnumerable<string> addresses, CancellationToken ct = default)
         {
             var plan = await PlanAsync(addresses, ct);
@@ -241,8 +254,14 @@ namespace Nebula.Runtime.V2
             }
         }
 
+        public Task DownloadAsync(string address, IProgress<float> progress = null, CancellationToken ct = default) =>
+            DownloadAsync(new[] { address }, progress, ct);
+
         public async Task DownloadAsync(IEnumerable<string> addresses, IProgress<float> progress = null, CancellationToken ct = default) =>
             await DownloadPlanAsync(await PlanAsync(addresses, ct), progress, ct);
+
+        public Task RetainAsync(string name, string address, DateTimeOffset? expires = null, CancellationToken ct = default) =>
+            RetainAsync(name, new[] { address }, expires, ct);
 
         public async Task RetainAsync(string name, IEnumerable<string> addresses, DateTimeOffset? expires = null,
             CancellationToken ct = default)
@@ -266,8 +285,10 @@ namespace Nebula.Runtime.V2
             return _cache.Trim(0, removeAllUnpinned);
         }
 
-        private async Task<ContentHandle> OpenEntryAsync(ContentInfo info, CancellationToken ct)
+        internal async Task<ContentHandle> OpenEntryAsync(ContentInfo info, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
+            RequireCurrent(info.Package);
             using var reservation = _cache.Reserve(new[] { info.Package });
             // LeaseAsync verifies on the first open and shares the directory while leases remain.
             if (!info.IsInstalled) await info.InstallAsync(ct: ct);
@@ -281,7 +302,7 @@ namespace Nebula.Runtime.V2
             return await OpenEntryAsync(plan.Found[address], ct);
         }
 
-        private static async Task<NebulaAsset<T>> LoadOwnedAsync<T>(ContentHandle handle, CancellationToken ct) where T : Object
+        internal static async Task<NebulaAsset<T>> LoadOwnedAsync<T>(ContentHandle handle, CancellationToken ct) where T : Object
         {
             try { return (await handle.LoadAsync<T>(ct)).Own(handle.Session); }
             catch { await handle.DisposeAsync(); throw; }
@@ -291,8 +312,10 @@ namespace Nebula.Runtime.V2
             await LoadOwnedAsync<T>(await AcquireAsync(address, ct), ct);
 
         public async Task<NebulaInstance> InstantiateAsync(string address, Transform parent = null, CancellationToken ct = default)
+            => await InstantiateOwnedAsync(await AcquireAsync(address, ct), parent, ct);
+
+        internal static async Task<NebulaInstance> InstantiateOwnedAsync(ContentHandle handle, Transform parent, CancellationToken ct)
         {
-            var handle = await AcquireAsync(address, ct);
             try { return (await handle.InstantiateAsync(parent, ct)).Own(handle.Session); }
             catch { await handle.DisposeAsync(); throw; }
         }

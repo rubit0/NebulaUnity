@@ -5,6 +5,8 @@ using Nebula.Editor.V2;
 using Nebula.Shared.V2;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEditor.UIElements;
+using UnityEngine.UIElements;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -12,6 +14,49 @@ namespace Nebula.Tests
 {
     public sealed class WorkspaceTests
     {
+        [Test]
+        public void ExamplesUsePublicAddressAndRejectIncompleteEntries()
+        {
+            var prefab = new GameObject();
+            var data = new TextAsset("example");
+            try
+            {
+                var row = new NebulaPublication.Item { Address = "decor/chair", Key = "internal" };
+                Assert.IsNull(NebulaWorkspace.UsageExample(row));
+                row.Source = prefab;
+                Assert.AreEqual("await using var instance = await client.InstantiateAsync(\"decor/chair\");",
+                    NebulaWorkspace.UsageExample(row));
+                row.Source = data;
+                StringAssert.Contains("LoadAsync<UnityEngine.Object>", NebulaWorkspace.UsageExample(row));
+                row.Address = "invalid address";
+                Assert.IsNull(NebulaWorkspace.UsageExample(row));
+            }
+            finally { Object.DestroyImmediate(prefab); Object.DestroyImmediate(data); }
+        }
+
+        [Test]
+        public void SearchKeepsInspectorOnVisibleEntriesOnly()
+        {
+            var window = ScriptableObject.CreateInstance<NebulaWorkspace>();
+            var publication = ScriptableObject.CreateInstance<NebulaPublication>();
+            try
+            {
+                publication.Items.Add(new NebulaPublication.Item { Address = "gallery/first" });
+                publication.Items.Add(new NebulaPublication.Item { Address = "gallery/second" });
+                window.ShowUtility();
+                var root = window.rootVisualElement;
+                root.Q<ObjectField>("publication").value = publication;
+                var search = root.Q<ToolbarSearchField>("search");
+                search.value = "second";
+                Assert.AreEqual("gallery/second", root.Q<TextField>("address").value);
+                search.value = "absent";
+                Assert.AreEqual(DisplayStyle.None, root.Q<VisualElement>("inspector").style.display.value);
+                search.value = "";
+                Assert.AreEqual("gallery/first", root.Q<TextField>("address").value);
+            }
+            finally { window.Close(); Object.DestroyImmediate(publication); }
+        }
+
         private sealed class RejectExample : PublicationExtension
         {
             public override string Validate(NebulaPublication.Item item) =>
@@ -68,7 +113,7 @@ namespace Nebula.Tests
         {
             var user = new IdentityView
             {
-                Permissions = new[] { "publish", "promoteDev" }, ContainerIds = new[] { "gallery" }
+                Kind = "User", Permissions = new[] { "publish", "promoteDev" }, ContainerIds = new[] { "gallery" }
             };
             Assert.That(NebulaWorkspace.Allowed(user, "publish", "gallery"));
             Assert.That(NebulaWorkspace.Allowed(user, "promoteDev", "gallery"));

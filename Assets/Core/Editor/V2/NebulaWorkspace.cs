@@ -40,6 +40,11 @@ namespace Nebula.Editor.V2
             window.titleContent = new GUIContent("Nebula Content");
             window.minSize = new Vector2(840, 540);
             window.Show();
+            if (window.pending == null && Selection.activeObject is NebulaPublication asset && window.list != null)
+            {
+                window.SetPublication(asset);
+                window.SetTab(false);
+            }
         }
 
         public void CreateGUI()
@@ -51,6 +56,12 @@ namespace Nebula.Editor.V2
             var projectField = Q<ObjectField>("project");
             projectField.objectType = typeof(NebulaSettings);
             projectField.allowSceneObjects = false;
+            if (!project)
+            {
+                var settings = AssetDatabase.FindAssets("t:NebulaSettings", new[] { "Assets" });
+                if (settings.Length == 1)
+                    project = AssetDatabase.LoadAssetAtPath<NebulaSettings>(AssetDatabase.GUIDToAssetPath(settings[0]));
+            }
             projectField.SetValueWithoutNotify(project);
             projectField.RegisterValueChangedCallback(e =>
             {
@@ -139,6 +150,7 @@ namespace Nebula.Editor.V2
             Bind("tags", (row, value) => row.Tags = value.Split(',').Select(t => t.Trim()).Where(t => t != "").ToArray());
             Bind("meta", (row, value) => row.Metadata = value);
             BindReview();
+            if (!publication && Selection.activeObject is NebulaPublication chosen) publication = chosen;
             SetPublication(publication);
             SetTab(review);
             Undo.undoRedoPerformed -= RefreshContent;
@@ -158,7 +170,7 @@ namespace Nebula.Editor.V2
         {
             publication = asset;
             Q<ObjectField>("publication").SetValueWithoutNotify(asset);
-            Q<ToolbarSearchField>("search").SetValueWithoutNotify("");
+            ClearFilters();
             selected = asset && asset.Items.Count > 0 ? 0 : -1;
             LoadStaging();
             RefreshContent();
@@ -277,6 +289,9 @@ namespace Nebula.Editor.V2
                 var entry = publication.Items[index];
                 menu.menu.AppendAction("Show in Project", _ => Reveal(entry.Source));
                 menu.menu.AppendAction("Copy address", _ => EditorGUIUtility.systemCopyBuffer = entry.Address);
+                var snippet = UsageExample(entry);
+                menu.menu.AppendAction("Copy C# example", _ => EditorGUIUtility.systemCopyBuffer = snippet,
+                    snippet == null ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
                 menu.menu.AppendAction("Remove from publication", _ => Remove(index));
             }));
             return row;
@@ -291,6 +306,14 @@ namespace Nebula.Editor.V2
             row.Q<Label>("subtitle").text = (entry.Source ? entry.Source.name : "Missing source") +
                 (string.IsNullOrEmpty(entry.Kind) ? "" : "   ·   " + entry.Kind);
             row.Q<Image>().image = entry.Source ? AssetPreview.GetMiniThumbnail(entry.Source) : null;
+        }
+
+        internal static string UsageExample(NebulaPublication.Item entry)
+        {
+            if (!entry.Source || !ContentEntry.IsAddress(entry.Address)) return null;
+            return entry.Source is GameObject
+                ? $"await using var instance = await client.InstantiateAsync(\"{entry.Address}\");"
+                : $"await using var asset = await client.LoadAsync<UnityEngine.Object>(\"{entry.Address}\");";
         }
 
         private void ClearFilters()
@@ -317,6 +340,11 @@ namespace Nebula.Editor.V2
                     var text = $"{r.Address} {r.Key} {r.Kind} {(r.Source ? r.Source.name : "")} {string.Join(" ", r.Tags ?? Array.Empty<string>())}";
                     if (text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) visible.Add(i);
                 }
+            if (!visible.Contains(selected))
+            {
+                selected = visible.Count == 0 ? -1 : visible[0];
+                Inspect();
+            }
             list.RefreshItems();
             list.SetSelectionWithoutNotify(visible.Contains(selected) ? new[] { visible.IndexOf(selected) } : Array.Empty<int>());
             Q<Label>("total").text = $"CONTENT   /   {visible.Count} OF {(publication ? publication.Items.Count : 0)}";

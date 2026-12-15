@@ -41,6 +41,22 @@ namespace Nebula.Tests
         }
 
         [Test]
+        public async Task PublishingKeyCannotPromoteProductionOrCreateAJobForIt()
+        {
+            var api = new FakeApi();
+            var publisher = new NebulaPublisher(api, _jobs);
+            try
+            {
+                await publisher.PromoteAsync("demo", api.ReleaseId, Channel.Production);
+                Assert.Fail("Production promotion was accepted.");
+            }
+            catch (UnauthorizedAccessException) { }
+            Assert.AreEqual(1, api.Calls);
+            Assert.Zero(api.Promotions);
+            Assert.IsFalse(Directory.Exists(_jobs) && Directory.EnumerateFiles(_jobs).Any());
+        }
+
+        [Test]
         public async Task EmptyReleaseIdCannotStartPromotion()
         {
             var api = new FakeApi();
@@ -215,7 +231,11 @@ namespace Nebula.Tests
                 Task<T> Reply(object value) => Task.FromResult((T)value);
                 const string releases = "/containers/demo/releases";
                 if (method != "GET") Assert.That(Guid.TryParseExact(key, "D", out _), Is.True);
-                if (path == "/me") return Reply(new IdentityView { SubjectId = "publisher" });
+                if (path == "/me") return Reply(new IdentityView
+                {
+                    SubjectId = "publishing:0123456789abcdef0123456789abcdef", Kind = "Publishing",
+                    AllContainers = true, ContainerIds = Array.Empty<string>(), Permissions = new[] { "publish", "promoteDev" }
+                });
                 if (path == releases && method == "POST")
                 {
                     Drafts++;

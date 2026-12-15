@@ -2,7 +2,6 @@
     <!-- Json.NET constructs DTOs and catalog entries through reflection. -->
     <assembly fullname="NebulaShared">
         <type fullname="Nebula.Shared.V2.*" preserve="all"/>
-        <type fullname="Nebula.Shared.API.*" preserve="all"/>
     </assembly>
     <assembly fullname="NebulaUnity">
         <type fullname="Nebula.Runtime.V2.Resolution" preserve="all"/>
@@ -11,8 +10,5 @@
         <type fullname="Nebula.Runtime.V2.Snapshot" preserve="all"/>
         <type fullname="Nebula.Runtime.V2.Item" preserve="all"/>
         <type fullname="Nebula.Runtime.V2.DownloadGrant" preserve="all"/>
-        <type fullname="Nebula.Runtime.API.Dtos.*" preserve="all"/>
-        <type fullname="Nebula.Runtime.Asset" preserve="all"/>
-        <type fullname="Nebula.Runtime.AssetsIndex" preserve="all"/>
     </assembly>
 </linker>

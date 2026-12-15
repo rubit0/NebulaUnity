@@ -14,15 +14,17 @@
     padding: 22px;
     border-radius: 16px;
 }
+#card { height: 590px; }
 #card.signed-in { height: 540px; }
+#login { flex-grow: 1; }
 .brand { color: rgb(101, 232, 202); font-size: 12px; -unity-font-style: bold; letter-spacing: 2px; margin-bottom: 12px; }
 .heading { font-size: 24px; -unity-font-style: bold; margin-bottom: 10px; }
 #library { display: none; flex-grow: 1; }
-.grow, #bundles { flex-grow: 1; }
-#bundles { margin: 12px 0; background-color: rgb(24, 34, 54); }
+.grow, #entries { flex-grow: 1; }
+#entries { margin: 12px 0; background-color: rgb(24, 34, 54); }
 .row { flex-direction: row; align-items: center; }
-.bundle { padding: 0 10px; height: 100%; }
-.bundle-name { overflow: hidden; text-overflow: ellipsis; }
+.entry { padding: 0 10px; height: 100%; }
+.entry-name { overflow: hidden; text-overflow: ellipsis; }
 .state { color: rgb(143, 226, 214); font-size: 13px; }
 #status { white-space: normal; color: rgb(182, 199, 222); margin-top: 10px; }
 #screen Button, #screen TextField > .unity-text-field__input {
@@ -45,8 +47,8 @@
 #screen.compact .brand { display: none; }
 #screen.compact .heading { font-size: 18px; margin-bottom: 2px; }
 #screen.compact TextField { margin: 1px 0 4px 0; }
-#bundles .bundle:hover { background-color: rgb(36, 52, 77); }
-#bundles .bundle.unity-collection-view__item--selected {
+#entries .entry:hover { background-color: rgb(36, 52, 77); }
+#entries .entry.unity-collection-view__item--selected {
     background-color: rgb(28, 79, 84);
     border-left-width: 3px;
     border-left-color: rgb(101, 232, 202);

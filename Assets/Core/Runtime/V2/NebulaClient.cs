@@ -125,7 +125,16 @@ namespace Nebula.Runtime.V2
 
         public NebulaClient(string endpoint, string appKey, string compatibilityId,
             Channel channel = Channel.Production, string target = null)
-            : this(new NebulaApi(endpoint, appKey), compatibilityId, channel, target) { }
+            : this(PublicApi(endpoint, appKey, channel), compatibilityId, channel, target) { }
+
+        private static NebulaApi PublicApi(string endpoint, string appKey, Channel channel)
+        {
+            if (string.IsNullOrWhiteSpace(appKey) || !appKey.StartsWith("app_", StringComparison.Ordinal) || appKey.Length == 4)
+                throw new ArgumentException("Supply a public App key. For account sessions or grants pass a NebulaApi.", nameof(appKey));
+            if (channel != Channel.Production)
+                throw new ArgumentException("App keys can only read Production.", nameof(channel));
+            return new NebulaApi(endpoint, appKey);
+        }
 
         public NebulaClient(INebulaApi api, string compatibilityId, Channel channel = Channel.Production, string target = null)
             : this(api, compatibilityId, channel, target, DefaultRoot(), new ArtifactDownload()) { }

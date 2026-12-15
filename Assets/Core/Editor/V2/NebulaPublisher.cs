@@ -97,6 +97,14 @@ namespace Nebula.Editor.V2
         private readonly INebulaApi _api;
         private readonly string _jobs;
 
+        /// <summary>For automation. Read the Publishing key from a secret store outside the Unity project.</summary>
+        public static NebulaPublisher FromPublishingKey(string endpoint, string key)
+        {
+            if (string.IsNullOrWhiteSpace(key) || !key.StartsWith("pub_", StringComparison.Ordinal) || key.Length == 4)
+                throw new ArgumentException("Supply a Publishing key.", nameof(key));
+            return new NebulaPublisher(new NebulaApi(endpoint, key));
+        }
+
         public NebulaPublisher(INebulaApi api) : this(api, Path.Combine("Library", "Nebula", "V2", "Jobs")) { }
 
         internal NebulaPublisher(INebulaApi api, string jobs)
@@ -134,7 +142,7 @@ namespace Nebula.Editor.V2
                 : new { notes, artifacts = declarations, entries = files[0].Entries };
             CheckSize(files[0].Entries, request);
             var path = $"/containers/{containerId}/releases";
-            var subject = await Subject(ct);
+            var subject = await Subject(containerId, "publish", ct);
             var journal = Journal(path, request);
             // Resume an existing pre-normalization journal with its original request.
             // New jobs use ordinal metadata order, matching the server's replay rules.
@@ -245,7 +253,7 @@ namespace Nebula.Editor.V2
             if (!Enum.IsDefined(typeof(Channel), channel)) throw new ArgumentOutOfRangeException(nameof(channel));
             var path = $"/containers/{containerId}/channels/{channel}";
             var body = new { releaseId };
-            var subject = await Subject(ct);
+            var subject = await Subject(containerId, "promote" + channel, ct);
             var journal = Journal(path, body);
             using var guard = Lock(journal);
             var current = await _api.SendAsync<ChannelView>("GET", path, ct: ct);
@@ -285,10 +293,12 @@ namespace Nebula.Editor.V2
             return result;
         }
 
-        private async Task<string> Subject(CancellationToken ct)
+        private async Task<string> Subject(string containerId, string permission, CancellationToken ct)
         {
             var identity = await _api.SendAsync<IdentityView>("GET", "/me", ct: ct);
-            if (string.IsNullOrWhiteSpace(identity.SubjectId)) throw new InvalidDataException("Missing publisher identity.");
+            if (string.IsNullOrWhiteSpace(identity?.SubjectId)) throw new InvalidDataException("Missing publisher identity.");
+            if (!identity.CanPublishTo(containerId, permission))
+                throw new UnauthorizedAccessException($"Missing {permission} permission for {containerId}.");
             return identity.SubjectId;
         }
 

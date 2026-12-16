@@ -12,4 +12,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4777a7ac83a544fffa57987e84d811f6, type: 3}
   m_Name: Nebula Settings
   m_EditorClassIdentifier: 
-  <Endpoint>k__BackingField: https://localhost:7185
+  <Endpoint>k__BackingField: https://localhost:8443
+  PublicAppKey:
+  ContentCompatibilityVersion: sample-bundles
+  Channel: 1
+  CacheSizeMiB: 1024
+  ConcurrentDownloads: 4
+  RequestTimeoutSeconds: 30
+  RetryAttempts: 3
+  Logging: 1

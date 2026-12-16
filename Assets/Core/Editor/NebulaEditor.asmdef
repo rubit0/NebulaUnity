@@ -2,6 +2,7 @@
     "name": "NebulaEditor",
     "rootNamespace": "Nebula",
     "references": [
+        "GUID:d63881c6f42f341ae9abfdcd3c14090f",
         "GUID:19ff8ce11e3e34e559a00b43523d30fa"
     ],
     "includePlatforms": [

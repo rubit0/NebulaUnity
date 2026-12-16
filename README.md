@@ -1,6 +1,18 @@
-# Nebula Unity 2.0
+# Nebula for Unity
 
-Publish Unity Content Directories, discover assets by address and download verified content from a Nebula v2 server. Requires Unity 6000.7.0f1 or newer and an HTTPS endpoint. The package uses UI Toolkit and Newtonsoft JSON. See the [Unity integration guide](docs/Unity-v2.md) for authentication, cache management, publishing and scene references.
+Publish Unity AssetBundles and load them by address. Players can also share PNG images with metadata. Requires Unity 6000.7.0f1 or newer and a Nebula server running `/api/v2` over HTTPS.
+
+[Runtime SDK](docs/SDK.md) · [Publishing](docs/Publishing.md) · [User-generated images](docs/UGC.md)
+
+## How content reaches your game
+
+```mermaid
+flowchart LR
+    Editor["Unity Editor"] -->|Publish| Bundles["AssetBundles"]
+    Bundles -->|Load by address| Game["Unity player"]
+    Creator["Player creation tool"] -->|Upload| Images["PNG and metadata"]
+    Images -->|Fetch by ID| Game
+```
 
 ## Install
 
@@ -8,17 +20,14 @@ Run `python3 scripts/package-upm.py` from the repository. In Unity Package Manag
 
 ## Try the sample
 
-1. Select the Android, iOS, WebGL or VisionOS build profile that matches the player. Import **Nebula → Samples → Main Sample** or open [SampleScene](Assets/Core/Samples/MainSample/SampleScene.unity) in this checkout. The sample artwork uses URP.
-2. Set **Nebula Settings** to the HTTPS deployment URL. The development default is `https://localhost:7185`. Select the sample's `TestAssets/Shapes/Shapes.asset` in the Project window and open **Nebula → Content Workspace**. The workspace picks up a single Settings asset automatically. If you have several, select one. Right-click a content row and choose **Copy C# example** to use it with a configured `client`.
-3. Sign in through the browser as an Artist or Administrator. Choose an assigned container to replace the sample ID. Build with compatibility ID `sample-1`, publish and promote to Dev. A Tester with content access or an Administrator can verify Dev. An Administrator promotes the verified release to Production.
-4. Enter Play Mode. Use a public App key or sign in with a user account. Choose `shapes/cube`, select **Download & preview** or **Preview** if already installed. Changing previews releases the previous instance. **Trim cache** removes unpinned content in the active scope.
+1. **Open the scene.** Import **Main Sample** from the Nebula package in Package Manager, or open [SampleScene](Assets/Core/Samples/MainSample/SampleScene.unity) in this checkout. The sample uses URP.
+2. **Choose a target.** Select Android, iOS, WebGL or VisionOS. You need content built for that target.
+3. **Connect to your server.** Select the sample’s **Nebula Settings** asset in **Nebula → Project Settings**. Set its HTTPS endpoint in the Inspector. The local default is `https://localhost:8443`. See [local HTTPS setup](docs/Publishing.md#local-https-in-the-editor) for certificate errors.
+4. **Publish Shapes if needed.** Select `TestAssets/Shapes/Shapes.asset` and open **Nebula → Content Workspace**. Sign in, choose a container and build with `sample-bundles`. [Publish and promote](docs/Publishing.md#artist-workspace) to Dev for testing. An administrator promotes the release to Production.
+5. **Preview a prefab.** Enter Play Mode, supply a public App key or sign in, then select `shapes/cube` and choose **Download & preview**. Already installed items show **Preview**.
 
-The sample reads Production. Any App key can read every public Production container on the deployment. Keep restricted content in separate containers. Never put Publishing or Integration keys in a player.
+The sample reads Production. App keys can read all public Production containers. Keep private credentials out of player builds and source control.
 
-## Breaking changes
+## Development
 
-This release supports only `/api/v2`. Rebuild packages from source as Content Directories and issue fresh credentials. Existing bundle files, proxy assets, saved tokens and indices are unused. The SDK leaves previous local data untouched.
-
-## Tests
-
-Run `unity command test run --mode editor --filter Nebula.Tests --filter-type Assembly --include-explicit true --async-tests true` and poll `unity command test status --id <operation-id>`. The explicit round trip uses an installed target module and enters Play Mode. See [verification](docs/Unity-v2.md#local-verification) for deployment checks.
+See [local verification](docs/Publishing.md#local-verification) for the Unity test command and deployment checks.

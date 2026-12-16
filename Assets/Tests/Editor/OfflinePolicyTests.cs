@@ -4,8 +4,8 @@ using System.IO;
 using System.IO.Compression;
 using System.Threading;
 using System.Threading.Tasks;
-using Nebula.Runtime.V2;
-using Nebula.Shared.V2;
+using Nebula.Runtime;
+using Nebula.Shared;
 using NUnit.Framework;
 
 namespace Nebula.Tests
@@ -25,7 +25,7 @@ namespace Nebula.Tests
             {
                 using var buffer = new MemoryStream();
                 using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
-                using (var stream = zip.CreateEntry("content.archive").Open())
+                using (var stream = zip.CreateEntry("content").Open())
                     stream.WriteByte(1);
                 _bytes = buffer.ToArray();
             }
@@ -36,7 +36,7 @@ namespace Nebula.Tests
                 // Return fresh objects so changing the server policy cannot mutate the old handle.
                 var item = new Item
                 {
-                    ContainerId = "room", Name = "Room", Version = 1, Meta = new Dictionary<string, string>(),
+                    ContainerId = "gallery", Name = "Gallery", Version = 1, Meta = new Dictionary<string, string>(),
                     ReleaseId = _release, ArtifactId = _artifact, PublicOffline = Public,
                     ByteLength = _bytes.Length, Sha256 = ArtifactCache.Digest(_bytes),
                     Entries = new[] { new ContentEntry { Address = "decor/chair", Entry = "Chair" } }
@@ -49,7 +49,7 @@ namespace Nebula.Tests
                         Target = "Android", Channel = "Production", CompatibilityId = "player-7",
                         Complete = true, Items = new[] { item }
                     };
-                else if (path.StartsWith("/catalog/room?", StringComparison.Ordinal)) result = item;
+                else if (path.StartsWith("/catalog/gallery?", StringComparison.Ordinal)) result = new Snapshot { Items = new[] { item } };
                 else if (path == "/content/resolve")
                     result = new Resolution { Items = new[] { item }, Missing = Array.Empty<string>() };
                 else if (path == "/artifacts/" + _artifact + "/download")
@@ -83,8 +83,8 @@ namespace Nebula.Tests
         [Test]
         public void PermissionChangeAloneInvalidatesMatchingBytes()
         {
-            var old = new Item { ContainerId = "room", ArtifactId = "same", PublicOffline = true };
-            var current = new Item { ContainerId = "room", ArtifactId = "same", PublicOffline = true };
+            var old = new Item { ContainerId = "gallery", ArtifactId = "same", PublicOffline = true };
+            var current = new Item { ContainerId = "gallery", ArtifactId = "same", PublicOffline = true };
             Assert.That(old.Matches(current), Is.True);
             current.PublicOffline = false;
             Assert.That(old.Matches(current), Is.False);
@@ -102,17 +102,17 @@ namespace Nebula.Tests
             try
             {
                 using (var initial = Client())
-                    await (await initial.RefreshAsync())["room"].InstallAsync();
+                    await (await initial.RefreshAsync())["decor/chair"].InstallAsync();
 
                 using (var client = Client())
                 {
                     await client.InitializeAsync();
-                    var entry = client.Catalog["room"];
+                    var entry = client.Catalog["decor/chair"];
                     var address = entry.Entries[0];
                     var installed = await entry.InstallAsync();
                     service.Public = false;
                     if (update == "refresh") await client.RefreshAsync();
-                    else if (update == "get") await client.GetAsync("room");
+                    else if (update == "get") await client.GetContainerAsync("gallery");
                     else await client.ResolveAsync(new[] { "decor/chair" });
 
                     await AssertStale(() => installed.OpenAsync());
@@ -123,7 +123,7 @@ namespace Nebula.Tests
                 using var restarted = Client();
                 await restarted.InitializeAsync();
                 Assert.That(restarted.Catalog, Is.Empty);
-                var current = await restarted.GetAsync("room");
+                var current = (await restarted.GetContainerAsync("gallery"))["decor/chair"];
                 Assert.That(current.PublicOffline, Is.False);
                 await current.InstallAsync();
                 Assert.That(service.Transfers, Is.EqualTo(1));

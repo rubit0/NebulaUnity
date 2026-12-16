@@ -1,0 +1,249 @@
+{
+  "me": {
+    "subjectId": "app:d22094067b654d188bea2831d63e448a",
+    "kind": "App",
+    "permissions": [
+      "read"
+    ],
+    "channels": [
+      "Production"
+    ],
+    "containerIds": [],
+    "allContainers": false
+  },
+  "snapshot": {
+    "channel": "Production",
+    "target": "Android",
+    "compatibilityId": "profile",
+    "complete": true,
+    "items": [
+      {
+        "containerId": "ac50b1faaec24301b901ff79a8e99943",
+        "name": "Gallery",
+        "releaseId": "96d69b0f-4a35-4757-bdb8-d7e5b16bb732",
+        "version": 1,
+        "notes": "new",
+        "artifactId": "e7b2720d-da4f-4047-a607-44184551e39a",
+        "sha256": "bae38e016f6a978c34d244569d30fbe0372217947b9c28d507779a9d94f30dcc",
+        "byteLength": 15,
+        "publicOffline": true,
+        "dependencies": [
+          {
+            "artifactId": "6e9ee604-6ebc-4d59-ac4f-3099a81b182b",
+            "sha256": "d10f66767524e15e476f9f66a9dfa988432bb6e2625227a1065a014c37af8bc9",
+            "byteLength": 15
+          }
+        ],
+        "entries": [
+          {
+            "address": "decor/chair",
+            "entry": "chair",
+            "kind": "Custom",
+            "tags": [
+              "wood"
+            ],
+            "meta": {}
+          }
+        ],
+        "meta": {
+          "color": "blue",
+          "category": "chair"
+        }
+      },
+      {
+        "containerId": "ac50b1faaec24301b901ff79a8e99943",
+        "name": "Gallery",
+        "releaseId": "96d69b0f-4a35-4757-bdb8-d7e5b16bb732",
+        "version": 1,
+        "notes": "new",
+        "artifactId": "f6c5342b-858f-48ca-b2a2-62b9c4782639",
+        "sha256": "0d4fc4a78d3706edccafb665a8b2fdd9309e82c78625bb0f2b8e7bb9e1c4d21c",
+        "byteLength": 5,
+        "publicOffline": true,
+        "dependencies": [
+          {
+            "artifactId": "6e9ee604-6ebc-4d59-ac4f-3099a81b182b",
+            "sha256": "d10f66767524e15e476f9f66a9dfa988432bb6e2625227a1065a014c37af8bc9",
+            "byteLength": 15
+          }
+        ],
+        "entries": [
+          {
+            "address": "decor/table",
+            "entry": "table",
+            "kind": "",
+            "tags": [],
+            "meta": {}
+          }
+        ],
+        "meta": {
+          "color": "blue",
+          "category": "chair"
+        }
+      }
+    ]
+  },
+  "grant": {
+    "url": "https://example.invalid/content.zip",
+    "expiresAt": "2026-12-16T09:35:52.753802\u002B00:00",
+    "artifactId": "e7b2720d-da4f-4047-a607-44184551e39a",
+    "byteLength": 15,
+    "sha256": "bae38e016f6a978c34d244569d30fbe0372217947b9c28d507779a9d94f30dcc"
+  },
+  "draft": {
+    "id": "96d69b0f-4a35-4757-bdb8-d7e5b16bb732",
+    "containerId": "ac50b1faaec24301b901ff79a8e99943",
+    "version": 1,
+    "notes": "new",
+    "createdAt": "2026-12-16T09:30:51.866503\u002B00:00",
+    "state": "Draft",
+    "artifacts": [
+      {
+        "target": "Android",
+        "compatibilityId": "profile",
+        "sha256": "0d4fc4a78d3706edccafb665a8b2fdd9309e82c78625bb0f2b8e7bb9e1c4d21c",
+        "byteLength": 5,
+        "status": "Pending",
+        "artifactId": null
+      },
+      {
+        "target": "Android",
+        "compatibilityId": "profile",
+        "sha256": "bae38e016f6a978c34d244569d30fbe0372217947b9c28d507779a9d94f30dcc",
+        "byteLength": 15,
+        "status": "Pending",
+        "artifactId": null
+      },
+      {
+        "target": "Android",
+        "compatibilityId": "profile",
+        "sha256": "d10f66767524e15e476f9f66a9dfa988432bb6e2625227a1065a014c37af8bc9",
+        "byteLength": 15,
+        "status": "Pending",
+        "artifactId": null
+      }
+    ],
+    "entries": [
+      {
+        "address": "decor/chair",
+        "entry": "chair",
+        "kind": "Custom",
+        "tags": [
+          "wood"
+        ],
+        "meta": {}
+      },
+      {
+        "address": "decor/table",
+        "entry": "table",
+        "kind": "",
+        "tags": [],
+        "meta": {}
+      }
+    ],
+    "bindings": [
+      {
+        "target": "Android",
+        "address": "decor/chair",
+        "sha256": "bae38e016f6a978c34d244569d30fbe0372217947b9c28d507779a9d94f30dcc",
+        "dependencies": [
+          "d10f66767524e15e476f9f66a9dfa988432bb6e2625227a1065a014c37af8bc9"
+        ]
+      },
+      {
+        "target": "Android",
+        "address": "decor/table",
+        "sha256": "0d4fc4a78d3706edccafb665a8b2fdd9309e82c78625bb0f2b8e7bb9e1c4d21c",
+        "dependencies": [
+          "d10f66767524e15e476f9f66a9dfa988432bb6e2625227a1065a014c37af8bc9"
+        ]
+      }
+    ]
+  },
+  "finalized": {
+    "id": "96d69b0f-4a35-4757-bdb8-d7e5b16bb732",
+    "containerId": "ac50b1faaec24301b901ff79a8e99943",
+    "version": 1,
+    "notes": "new",
+    "createdAt": "2026-12-16T09:30:51.866503\u002B00:00",
+    "state": "Finalized",
+    "artifacts": [
+      {
+        "target": "Android",
+        "compatibilityId": "profile",
+        "sha256": "0d4fc4a78d3706edccafb665a8b2fdd9309e82c78625bb0f2b8e7bb9e1c4d21c",
+        "byteLength": 5,
+        "status": "Verified",
+        "artifactId": "f6c5342b-858f-48ca-b2a2-62b9c4782639"
+      },
+      {
+        "target": "Android",
+        "compatibilityId": "profile",
+        "sha256": "bae38e016f6a978c34d244569d30fbe0372217947b9c28d507779a9d94f30dcc",
+        "byteLength": 15,
+        "status": "Verified",
+        "artifactId": "e7b2720d-da4f-4047-a607-44184551e39a"
+      },
+      {
+        "target": "Android",
+        "compatibilityId": "profile",
+        "sha256": "d10f66767524e15e476f9f66a9dfa988432bb6e2625227a1065a014c37af8bc9",
+        "byteLength": 15,
+        "status": "Verified",
+        "artifactId": "6e9ee604-6ebc-4d59-ac4f-3099a81b182b"
+      }
+    ],
+    "entries": [
+      {
+        "address": "decor/chair",
+        "entry": "chair",
+        "kind": "Custom",
+        "tags": [
+          "wood"
+        ],
+        "meta": {}
+      },
+      {
+        "address": "decor/table",
+        "entry": "table",
+        "kind": "",
+        "tags": [],
+        "meta": {}
+      }
+    ],
+    "bindings": [
+      {
+        "target": "Android",
+        "address": "decor/chair",
+        "sha256": "bae38e016f6a978c34d244569d30fbe0372217947b9c28d507779a9d94f30dcc",
+        "dependencies": [
+          "d10f66767524e15e476f9f66a9dfa988432bb6e2625227a1065a014c37af8bc9"
+        ]
+      },
+      {
+        "target": "Android",
+        "address": "decor/table",
+        "sha256": "0d4fc4a78d3706edccafb665a8b2fdd9309e82c78625bb0f2b8e7bb9e1c4d21c",
+        "dependencies": [
+          "d10f66767524e15e476f9f66a9dfa988432bb6e2625227a1065a014c37af8bc9"
+        ]
+      }
+    ]
+  },
+  "promoted": {
+    "channel": "Production",
+    "releaseId": "96d69b0f-4a35-4757-bdb8-d7e5b16bb732",
+    "eTag": "\u002234695602-8b49-4f97-8f75-121ca584c0d7\u0022"
+  },
+  "incomplete": {
+    "status": 409,
+    "code": "releaseIncomplete",
+    "title": "Conflict",
+    "detail": "Upload all missing targets before finalizing.",
+    "traceId": "0HNQRAT31PEHL",
+    "retryable": false,
+    "missingTargets": [
+      "Android"
+    ]
+  }
+}

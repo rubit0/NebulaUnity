@@ -54,3 +54,8 @@
     border-left-color: rgb(101, 232, 202);
     padding-left: 7px;
 }
+
+#app-key { min-width: 0; flex-basis: 0; }
+#key-help { white-space: normal; color: rgb(182, 199, 222); margin-bottom: 6px; }
+#key-help.invalid, #status.invalid { color: rgb(255, 170, 143); }
+#status { flex-shrink: 0; }

@@ -1,7 +1,7 @@
 using System.IO;
 using NUnit.Framework;
-using Nebula.Editor.V2;
-using Nebula.Runtime.V2;
+using Nebula.Editor;
+using Nebula.Runtime;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -11,17 +11,17 @@ namespace Nebula.Tests
     public class PackageBoundaryTests
     {
         [Test]
-        public void PackageExposesOnlyContentDirectoryApis()
+        public void PackageUsesAssetBundles()
         {
             Assert.IsNull(typeof(NebulaClient).Assembly.GetType("Nebula.Runtime.AssetsManager"));
             Assert.IsNull(typeof(NebulaPublisher).Assembly.GetType("Nebula.Editor.NebulaPackageBuilder"));
             Assert.IsNull(typeof(Nebula.Shared.NebulaSettings).Assembly.GetType("Nebula.Shared.AssetProxy"));
             Assert.That(File.ReadAllText("Assets/Core/link.xml"), Does.Not.Contain("Runtime.API"));
-            Assert.That(File.ReadAllText("Assets/Core/package.json"), Does.Not.Contain("AssetBundle"));
+            Assert.That(File.ReadAllText("Assets/Core/package.json"), Does.Contain("com.unity.modules.assetbundle"));
         }
 
         [Test]
-        public void SampleHasValidPrefabAddressesAndV2BrowserControls()
+        public void SampleHasValidPrefabAddressesAndBrowserControls()
         {
             const string root = "Assets/Core/Samples/MainSample/";
             var publication = AssetDatabase.LoadAssetAtPath<NebulaPublication>(root + "TestAssets/Shapes/Shapes.asset");
@@ -34,7 +34,7 @@ namespace Nebula.Tests
                 Assert.AreEqual("shapes/" + item.Key, item.Address);
             }
             var browser = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(root + "Browser.uxml").CloneTree();
-            Assert.AreEqual("sample-1", browser.Q<TextField>("profile").value);
+            Assert.IsNull(browser.Q<TextField>("profile"));
             Assert.IsNotNull(browser.Q<Button>("public"));
             Assert.IsNotNull(browser.Q<ListView>("entries"));
             Assert.IsNotNull(browser.Q<Button>("sign-in"));

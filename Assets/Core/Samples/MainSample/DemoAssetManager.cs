@@ -2,10 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Nebula.Runtime.V2;
-using Nebula.Shared.V2;
-using System.Threading;
+using Nebula.Runtime;
 using Nebula.Shared;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -51,6 +50,16 @@ namespace Nebula.Sample.Demo
             _list.bindItem = BindRow;
             _list.itemsSource = _entries;
             _list.selectionChanged += _ => UpdateAction();
+            var key = root.Q<TextField>("app-key");
+            if (settings) key.SetValueWithoutNotify(settings.PublicAppKey ?? "");
+            key.RegisterValueChangedCallback(_ => ShowKeyHint(key.value));
+            root.Q<Button>("paste-key").clicked += () =>
+            {
+                var pasted = GUIUtility.systemCopyBuffer?.Trim() ?? "";
+                if (KeyProblem(pasted) == null) key.value = pasted;
+                else Report(KeyProblem(pasted));
+            };
+            ShowKeyHint(key.value);
             root.Q<Button>("public").clicked += () => Run("Opening…", () => Connect(true));
             root.Q<Button>("exit").clicked += () => Run("Closing…", SignOut);
             root.Q<Button>("sign-in").clicked += () => Run("Signing in…", () => Connect(false));
@@ -82,27 +91,66 @@ namespace Nebula.Sample.Demo
             ((Label)row[1]).text = entry.IsInstalled ? "Installed" : "Remote";
         }
 
+        private static string KeyProblem(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return "Paste the App key shown when you issued it. It starts with app_.";
+            if (Guid.TryParse(key, out _)) return "This is a credential ID. Copy the full App key shown at issuance.";
+            if (key.StartsWith("pub_") || key.StartsWith("int_")) return "Use an App key. Keep server credentials out of the player.";
+            if (!key.StartsWith("app_", StringComparison.Ordinal)) return "Expected a key starting with app_. Copy only the key, without quotes or Bearer.";
+            if (key.Length != 68 || !key.Skip(4).All(Uri.IsHexDigit))
+                return $"Expected app_ followed by 64 hexadecimal characters. Received {key.Length} characters in total.";
+            return null;
+        }
+
+        private void ShowKeyHint(string value)
+        {
+            var problem = KeyProblem(value?.Trim());
+            var hint = _root.Q<Label>("key-help");
+            hint.text = problem ?? "App key format looks correct.";
+            hint.EnableInClassList("invalid", problem != null && !string.IsNullOrEmpty(value));
+            if (!_busy)
+            {
+                _root.Q<Label>("status").text = "";
+                _root.Q<Label>("status").RemoveFromClassList("invalid");
+            }
+        }
+
+        private void Report(string message)
+        {
+            _message = message;
+            var status = _root.Q<Label>("status");
+            status.text = message;
+            status.AddToClassList("invalid");
+            Debug.LogWarning($"[Nebula] {message}", this);
+        }
+
         private async Task Connect(bool useApp)
         {
             if (!settings) throw new InvalidOperationException("Assign a Nebula Settings asset.");
-            var profile = _root.Q<TextField>("profile").value.Trim();
+
             var secret = _root.Q<TextField>(useApp ? "app-key" : "password");
-            var value = secret.value;
+            var value = useApp ? secret.value.Trim() : secret.value;
             var code = _root.Q<TextField>("code").value;
-            secret.value = "";
-            _root.Q<TextField>("code").value = "";
-            if (useApp && !value.StartsWith("app_", StringComparison.Ordinal))
-                throw new ArgumentException("Enter a public App key.");
+            if (useApp && KeyProblem(value) is string problem) throw new ArgumentException(problem);
+
+            if (!useApp)
+            {
+                secret.value = "";
+                _root.Q<TextField>("code").value = "";
+            }
+            Debug.Log($"[Nebula] Connecting to {new Uri(settings.Endpoint).Authority} for {settings.Channel}.", this);
             var api = useApp ? new NebulaApi(settings.Endpoint, value.Trim()) :
                 await NebulaApi.LoginAsync(settings.Endpoint, _root.Q<TextField>("email").value.Trim(),
                     value, string.IsNullOrWhiteSpace(code) ? null : code.Trim(), _lifetime);
             _lifetime.ThrowIfCancellationRequested();
-            _client = new NebulaClient(api, profile);
+            _client = NebulaClient.Create(settings, api);
             try
             {
                 await _client.InitializeAsync(_lifetime);
                 Populate();
                 await Refresh();
+                if (useApp) secret.value = settings.PublicAppKey ?? "";
+                Debug.Log($"[Nebula] Loaded {_entries.Count} {settings.Channel} entries.", this);
             }
             catch
             {
@@ -123,7 +171,7 @@ namespace Nebula.Sample.Demo
             _entries.AddRange(_client.Find());
             _list.ClearSelection();
             _list.Rebuild();
-            _message = _entries.Count == 0 ? "No compatible Production content." : "Select an address to install or preview.";
+            _message = _entries.Count == 0 ? $"No compatible {settings.Channel} content." : "Select an address to install or preview.";
         }
 
         private async Task ApplySelection()
@@ -170,6 +218,7 @@ namespace Nebula.Sample.Demo
         {
             if (_busy) return;
             _busy = true;
+            _root.Q<Label>("status").RemoveFromClassList("invalid");
             _message = status;
             Render();
             try
@@ -181,10 +230,15 @@ namespace Nebula.Sample.Demo
             catch (NebulaException error) when (error.Status == 401 || error.Status == 403)
             {
                 await SignOut();
-                _message = "Access denied. Check your credentials.";
+                Report($"Access denied (HTTP {error.Status}). Check the key or account for this server.");
             }
-            catch (InvalidCastException) { _message = "This sample previews GameObject prefabs only."; }
-            catch (Exception error) { _message = error.Message; }
+            catch (NebulaException error) when (error.Status == 0)
+            {
+                Report("Could not reach Nebula. Check the endpoint, server and HTTPS certificate.");
+            }
+            catch (NebulaException error) { Report($"Nebula request failed (HTTP {error.Status})."); }
+            catch (InvalidCastException) { Report("This sample previews GameObject prefabs only."); }
+            catch (Exception error) { Report(error.Message); }
             finally
             {
                 _busy = false;

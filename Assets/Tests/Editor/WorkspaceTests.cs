@@ -1,8 +1,8 @@
 using System;
 using System.IO;
 using System.Linq;
-using Nebula.Editor.V2;
-using Nebula.Shared.V2;
+using Nebula.Editor;
+using Nebula.Shared;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.UIElements;
@@ -86,12 +86,8 @@ namespace Nebula.Tests
                 var before = definition.Fingerprint();
                 row.Metadata = "label=Changed";
                 Assert.That(definition.Fingerprint(), Is.Not.EqualTo(before));
-                var generated = definition.PrepareCatalog();
-                Assert.That(generated.Assets.Single().Key, Is.EqualTo("Demo File"));
-                Assert.That(LoadableObjectIdEditorUtility.LoadableObjectIdToObject(
-                    generated.Assets[0].Asset.LoadableObjectId), Is.EqualTo(fixture));
-                Assert.That(EditorJsonUtility.ToJson(generated), Does.Not.Contain("label=Changed"));
-                Assert.That(definition.PrepareCatalog(), Is.SameAs(generated));
+                Assert.AreEqual("Demo File", row.Describe().Entry);
+                Assert.AreSame(fixture, row.Source);
                 PublicationExtensions.Register(extension);
                 Assert.That(definition.Validate().Single().Message, Is.EqualTo("Choose a production kind."));
                 PublicationExtensions.Unregister(extension);

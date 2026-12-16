@@ -5,10 +5,12 @@
             <ui:Label text="NEBULA    /    PRODUCTION" class="brand" />
             <ui:ScrollView name="login">
                 <ui:Label text="Content browser" class="heading" />
-                <ui:Label text="Compatibility ID" />
-                <ui:TextField name="profile" value="sample-1" />
                 <ui:Label text="Public App key" />
-                <ui:TextField name="app-key" password="true" />
+                <ui:VisualElement class="row">
+                    <ui:TextField name="app-key" password="true" class="grow" />
+                    <ui:Button name="paste-key" text="Paste" />
+                </ui:VisualElement>
+                <ui:Label name="key-help" enable-rich-text="false" />
                 <ui:Button name="public" text="Browse public content" class="primary" />
                 <ui:Label text="Or sign in with an account" />
                 <ui:Label text="Email" />

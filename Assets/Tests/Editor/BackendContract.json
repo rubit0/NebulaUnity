@@ -1,6 +1,6 @@
 {
   "me": {
-    "subjectId": "app:d22094067b654d188bea2831d63e448a",
+    "subjectId": "app:f791c92ff1eb468190910297fdc67173",
     "kind": "App",
     "permissions": [
       "read"
@@ -18,22 +18,18 @@
     "complete": true,
     "items": [
       {
-        "containerId": "ac50b1faaec24301b901ff79a8e99943",
+        "containerId": "94cb55d6bdb6438cbd246f64639c45cf",
         "name": "Gallery",
-        "releaseId": "96d69b0f-4a35-4757-bdb8-d7e5b16bb732",
+        "releaseId": "2edbf4ae-08cd-4849-a4b6-fb3dc07b8eba",
         "version": 1,
         "notes": "new",
-        "artifactId": "e7b2720d-da4f-4047-a607-44184551e39a",
+        "artifactId": "ab5c6b54-ea31-4702-aba3-3264e7000834",
         "sha256": "bae38e016f6a978c34d244569d30fbe0372217947b9c28d507779a9d94f30dcc",
         "byteLength": 15,
-        "publicOffline": true,
-        "dependencies": [
-          {
-            "artifactId": "6e9ee604-6ebc-4d59-ac4f-3099a81b182b",
-            "sha256": "d10f66767524e15e476f9f66a9dfa988432bb6e2625227a1065a014c37af8bc9",
-            "byteLength": 15
-          }
-        ],
+        "meta": {
+          "color": "blue",
+          "category": "chair"
+        },
         "entries": [
           {
             "address": "decor/chair",
@@ -45,28 +41,28 @@
             "meta": {}
           }
         ],
-        "meta": {
-          "color": "blue",
-          "category": "chair"
-        }
-      },
-      {
-        "containerId": "ac50b1faaec24301b901ff79a8e99943",
-        "name": "Gallery",
-        "releaseId": "96d69b0f-4a35-4757-bdb8-d7e5b16bb732",
-        "version": 1,
-        "notes": "new",
-        "artifactId": "f6c5342b-858f-48ca-b2a2-62b9c4782639",
-        "sha256": "0d4fc4a78d3706edccafb665a8b2fdd9309e82c78625bb0f2b8e7bb9e1c4d21c",
-        "byteLength": 5,
         "publicOffline": true,
         "dependencies": [
           {
-            "artifactId": "6e9ee604-6ebc-4d59-ac4f-3099a81b182b",
+            "artifactId": "cd5a9027-f8d5-4e62-8df9-1f2a956c87fb",
             "sha256": "d10f66767524e15e476f9f66a9dfa988432bb6e2625227a1065a014c37af8bc9",
             "byteLength": 15
           }
-        ],
+        ]
+      },
+      {
+        "containerId": "94cb55d6bdb6438cbd246f64639c45cf",
+        "name": "Gallery",
+        "releaseId": "2edbf4ae-08cd-4849-a4b6-fb3dc07b8eba",
+        "version": 1,
+        "notes": "new",
+        "artifactId": "0a9840ad-7779-4782-b55d-97470465362c",
+        "sha256": "0d4fc4a78d3706edccafb665a8b2fdd9309e82c78625bb0f2b8e7bb9e1c4d21c",
+        "byteLength": 5,
+        "meta": {
+          "color": "blue",
+          "category": "chair"
+        },
         "entries": [
           {
             "address": "decor/table",
@@ -76,26 +72,30 @@
             "meta": {}
           }
         ],
-        "meta": {
-          "color": "blue",
-          "category": "chair"
-        }
+        "publicOffline": true,
+        "dependencies": [
+          {
+            "artifactId": "cd5a9027-f8d5-4e62-8df9-1f2a956c87fb",
+            "sha256": "d10f66767524e15e476f9f66a9dfa988432bb6e2625227a1065a014c37af8bc9",
+            "byteLength": 15
+          }
+        ]
       }
     ]
   },
   "grant": {
     "url": "https://example.invalid/content.zip",
-    "expiresAt": "2026-12-16T09:35:52.753802\u002B00:00",
-    "artifactId": "e7b2720d-da4f-4047-a607-44184551e39a",
+    "expiresAt": "2026-12-16T13:14:39.517598\u002B00:00",
+    "artifactId": "ab5c6b54-ea31-4702-aba3-3264e7000834",
     "byteLength": 15,
     "sha256": "bae38e016f6a978c34d244569d30fbe0372217947b9c28d507779a9d94f30dcc"
   },
   "draft": {
-    "id": "96d69b0f-4a35-4757-bdb8-d7e5b16bb732",
-    "containerId": "ac50b1faaec24301b901ff79a8e99943",
+    "id": "2edbf4ae-08cd-4849-a4b6-fb3dc07b8eba",
+    "containerId": "94cb55d6bdb6438cbd246f64639c45cf",
     "version": 1,
     "notes": "new",
-    "createdAt": "2026-12-16T09:30:51.866503\u002B00:00",
+    "createdAt": "2026-12-16T13:09:38.599289\u002B00:00",
     "state": "Draft",
     "artifacts": [
       {
@@ -161,11 +161,11 @@
     ]
   },
   "finalized": {
-    "id": "96d69b0f-4a35-4757-bdb8-d7e5b16bb732",
-    "containerId": "ac50b1faaec24301b901ff79a8e99943",
+    "id": "2edbf4ae-08cd-4849-a4b6-fb3dc07b8eba",
+    "containerId": "94cb55d6bdb6438cbd246f64639c45cf",
     "version": 1,
     "notes": "new",
-    "createdAt": "2026-12-16T09:30:51.866503\u002B00:00",
+    "createdAt": "2026-12-16T13:09:38.599289\u002B00:00",
     "state": "Finalized",
     "artifacts": [
       {
@@ -174,7 +174,7 @@
         "sha256": "0d4fc4a78d3706edccafb665a8b2fdd9309e82c78625bb0f2b8e7bb9e1c4d21c",
         "byteLength": 5,
         "status": "Verified",
-        "artifactId": "f6c5342b-858f-48ca-b2a2-62b9c4782639"
+        "artifactId": "0a9840ad-7779-4782-b55d-97470465362c"
       },
       {
         "target": "Android",
@@ -182,7 +182,7 @@
         "sha256": "bae38e016f6a978c34d244569d30fbe0372217947b9c28d507779a9d94f30dcc",
         "byteLength": 15,
         "status": "Verified",
-        "artifactId": "e7b2720d-da4f-4047-a607-44184551e39a"
+        "artifactId": "ab5c6b54-ea31-4702-aba3-3264e7000834"
       },
       {
         "target": "Android",
@@ -190,7 +190,7 @@
         "sha256": "d10f66767524e15e476f9f66a9dfa988432bb6e2625227a1065a014c37af8bc9",
         "byteLength": 15,
         "status": "Verified",
-        "artifactId": "6e9ee604-6ebc-4d59-ac4f-3099a81b182b"
+        "artifactId": "cd5a9027-f8d5-4e62-8df9-1f2a956c87fb"
       }
     ],
     "entries": [
@@ -232,15 +232,15 @@
   },
   "promoted": {
     "channel": "Production",
-    "releaseId": "96d69b0f-4a35-4757-bdb8-d7e5b16bb732",
-    "eTag": "\u002234695602-8b49-4f97-8f75-121ca584c0d7\u0022"
+    "releaseId": "2edbf4ae-08cd-4849-a4b6-fb3dc07b8eba",
+    "eTag": "\u0022ed84abf7-3dbf-40ff-97d2-caf6af8209b6\u0022"
   },
   "incomplete": {
     "status": 409,
     "code": "releaseIncomplete",
     "title": "Conflict",
     "detail": "Upload all missing targets before finalizing.",
-    "traceId": "0HNQRAT31PEHL",
+    "traceId": "0HNQRENAR79DE",
     "retryable": false,
     "missingTargets": [
       "Android"

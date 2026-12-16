@@ -16,7 +16,7 @@ namespace Nebula.Tests
         private string root;
         private sealed class Fixture : IConditionalNebulaApi, IArtifactDownload
         {
-            public string Endpoint => "https://example.invalid/api/v2";
+            public string Endpoint => "https://example.invalid/api";
             internal int Transfers, Disconnects;
             internal Dictionary<string, byte[]> Files;
             internal bool FailPage;

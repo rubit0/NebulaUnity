@@ -369,7 +369,7 @@ namespace Nebula.Runtime
             }
         }
 
-        // Older v2 deployments can still list releases with no addressable roots.
+        // Older deployments can still list releases with no addressable roots.
         private static bool IsAddressless(Item item) => item?.Entries?.Length == 0;
 
         private static void ValidateId(string id)

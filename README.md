@@ -1,6 +1,6 @@
 # Nebula for Unity
 
-Publish Unity AssetBundles and load them by address. Players can also share PNG images with metadata. Requires Unity 6000.7.0f1 or newer and a Nebula server running `/api/v2` over HTTPS.
+Publish Unity AssetBundles and load them by address. Players can also share PNG images with metadata. Requires Unity 6000.7.0f1 or newer and a Nebula server running `/api` over HTTPS.
 
 [Runtime SDK](docs/SDK.md) · [Publishing](docs/Publishing.md) · [User-generated images](docs/UGC.md)
 

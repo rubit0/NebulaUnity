@@ -1,6 +1,6 @@
 # Nebula Unity
 
-This repository is the Unity 6.7+ client and publisher for the Nebula v2 backend. Start with [the sample](README.md), [runtime SDK](docs/SDK.md) and [publishing guide](docs/Publishing.md). Keep the UPM package in `Assets/Core`. The development project owns rendering configuration and test assemblies.
+This repository is the Unity 6.7+ client and publisher for the Nebula backend. Start with [the sample](README.md), [runtime SDK](docs/SDK.md) and [publishing guide](docs/Publishing.md). Keep the UPM package in `Assets/Core`. The development project owns rendering configuration and test assemblies.
 
 ## Boundaries
 
@@ -12,7 +12,7 @@ This repository is the Unity 6.7+ client and publisher for the Nebula v2 backend
 
 NebulaWorkspace edits NebulaPublication assets, validates sources and stages output from BundleBuilder. Build one AssetBundle per address plus shared dependencies. Build the active target with the intended compatibility ID. Address maps must agree across targets. NebulaPublisher validates ZIP length and digest and reconciles interrupted requests under Library/Nebula/Jobs. Preserve idempotency keys on retries and normalize entry metadata order. Never store private credentials in assets or any credentials in job files. Finalize only after every target verifies. Promotion is explicit and requires a reviewed channel revision.
 
-Use IdentityView.CanPublishTo for scope and action checks. Artist sessions and Publishing keys can cover assigned containers or all present and future containers. Administrator permission is implicit scope. Only an Administrator can promote Production. Backend authorization is authoritative. See the sibling backend's docs/api-v2.md and its synthetic TestHost fixture.
+Use IdentityView.CanPublishTo for scope and action checks. Artist sessions and Publishing keys can cover assigned containers or all present and future containers. Administrator permission is implicit scope. Only an Administrator can promote Production. Backend authorization is authoritative. See the sibling backend's docs/api.md and its synthetic TestHost fixture.
 
 ## Runtime
 

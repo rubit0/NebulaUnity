@@ -15,7 +15,7 @@ namespace Nebula.Tests
     {
         private sealed class Server : INebulaApi
         {
-            public string Endpoint => "https://example.invalid/api/v2";
+            public string Endpoint => "https://example.invalid/api";
             internal object Reply;
             internal int Status;
             internal string LastKey, LastPath, LastBody;

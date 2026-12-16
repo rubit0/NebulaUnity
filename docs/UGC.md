@@ -114,6 +114,6 @@ To repeat the integration check against a disposable deployment, use three tempo
 4. Publish for everyone and download as the viewer. Suspend and sync the buyer. Check the fallback event and invalidated cache. Publish again and reacquire.
 5. Permanently revoke, then sync both clients. Both cached reads must return null. Verify the creator cannot retrieve the item either. Use the latest revision for each moderation change.
 
-This sequence passed against the local v2 deployment in the Unity 6.7 Editor. The generated PNG was 85 bytes after normalization. The final state was Revoked at revision 6.
+This sequence passed against the local deployment in the Unity 6.7 Editor. The generated PNG was 85 bytes after normalization. The final state was Revoked at revision 6.
 
 The separate moderation check also passed on the local deployment. A creator uploaded a Private image, shared it for publication and downloaded it while Pending. A second account could only access it after approval. Reporting it twice increased the revision once. Revocation at revision 5 invalidated both clients’ caches on sync.

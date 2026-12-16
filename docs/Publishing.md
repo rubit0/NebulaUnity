@@ -32,6 +32,8 @@ Finalizing a release leaves both channels unchanged. The sample workflow promote
 
 ## Publishing permissions
 
+Choose **Public** or **Protected** for each container in the server console. Public Production content is available to App keys. Use Protected for content that requires an entitlement. The Unity workspace publishes to existing containers and leaves visibility unchanged. Trusted management tools can update it with `PUT /api/containers/{id}/visibility`.
+
 An Artist signs in with a User session. A Publishing key has kind `Publishing`, prefix `pub_` and subject `publishing:<id>`. Check `IdentityView.CanPublishTo(containerId, permission)`. Either `allContainers` covers current and future containers or `containerIds` lists individual assignments. Scope still requires the action permission. Administrator sessions receive `administrator` and can promote Production. Tester grants Dev read eligibility subject to content access.
 
 Issue Publishing or Integration keys with a lifetime of 1–365 days and exactly one scope, either `"allContainers":true` or a list of 1–100 container IDs. For example, a build credential for one container uses

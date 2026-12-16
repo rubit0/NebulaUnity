@@ -47,10 +47,13 @@ namespace Nebula.Editor
             var busy = pending != null;
             var endpoint = PublishingUrl;
             if (api != null && endpoint != signedEndpoint) Logout();
-            var valid = Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) && uri.Scheme == "https" &&
-                uri.UserInfo == "" && uri.Query == "" && uri.Fragment == "";
+            Uri uri = null;
+            string problem = null;
+            try { uri = new Uri(NebulaApi.NormalizeEndpoint(endpoint)); }
+            catch (ArgumentException ex) { problem = ex.Message; }
+            var valid = uri != null;
             Q<Label>("endpoint").text = valid ? uri.Authority : "Choose HTTPS settings";
-            Q<Label>("endpoint").tooltip = valid ? uri.AbsoluteUri : "Use a Nebula Settings asset for this project.";
+            Q<Label>("endpoint").tooltip = valid ? uri.AbsoluteUri : problem;
             Q<Button>("account").text = api == null ? "Sign in" : "Sign out";
             Q<Button>("account").tooltip = identity?.SubjectId ?? "Open browser sign-in";
             Enable("project", !busy);

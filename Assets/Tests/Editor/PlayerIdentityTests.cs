@@ -12,7 +12,7 @@ namespace Nebula.Tests
 {
     public sealed class PlayerIdentityTests
     {
-        private const string Endpoint = "https://example.invalid/nebula/api/v2";
+        private const string Endpoint = "https://example.invalid/nebula/api";
         private static readonly byte[] Secret = Enumerable.Range(1,32).Select(x => (byte)x).ToArray();
         private string root, bearer;
         private int calls, probes;

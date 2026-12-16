@@ -92,7 +92,7 @@ namespace Nebula.Tests
         // Exercise the real cache, registration and API with only HTTP replaced.
         private sealed class Store : INebulaApi, IArtifactDownload
         {
-            public string Endpoint => "https://example.invalid/api/v2";
+            public string Endpoint => "https://example.invalid/api";
             internal readonly StagedArtifact Stage;
             internal readonly List<string> Reads = new();
             private readonly Dictionary<string, BundleDescriptor> files;

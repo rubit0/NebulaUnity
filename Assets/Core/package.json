@@ -2,7 +2,7 @@
   "name": "com.studio-delatorre.nebula",
   "version": "2.0.0",
   "displayName": "Nebula",
-  "description": "Publish and stream Unity AssetBundles and share moderated user images with Nebula v2.",
+  "description": "Publish and stream Unity AssetBundles and share moderated user images with Nebula.",
   "unity": "6000.7",
   "unityRelease": "0f1",
   "keywords": [

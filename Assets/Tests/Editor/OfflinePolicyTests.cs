@@ -14,7 +14,7 @@ namespace Nebula.Tests
     {
         private sealed class Service : INebulaApi, IArtifactDownload
         {
-            public string Endpoint => "https://example.invalid/api/v2";
+            public string Endpoint => "https://example.invalid/api";
             private readonly string _artifact = Guid.NewGuid().ToString();
             private readonly string _release = Guid.NewGuid().ToString();
             private readonly byte[] _bytes;

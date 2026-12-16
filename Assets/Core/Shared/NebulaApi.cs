@@ -149,7 +149,9 @@ namespace Nebula.Shared
                 uri.Query != "" || uri.Fragment != "" || uri.UserInfo != "")
                 throw new ArgumentException("Expected an HTTPS server URL without credentials or a query string.", nameof(endpoint));
             var root = uri.AbsoluteUri.TrimEnd('/');
-            return root.EndsWith("/api/v2", StringComparison.Ordinal) ? root : root + "/api/v2";
+            if (System.Text.RegularExpressions.Regex.IsMatch(root, @"/api/v[0-9]+$"))
+                throw new ArgumentException("Use the server base URL or the unversioned /api endpoint.", nameof(endpoint));
+            return root.EndsWith("/api", StringComparison.Ordinal) ? root : root + "/api";
         }
 
         // Only a public app key can bootstrap public installations without the network.

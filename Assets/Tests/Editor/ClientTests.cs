@@ -25,7 +25,7 @@ namespace Nebula.Tests
 
         private sealed class Fixture : INebulaApi, IArtifactDownload
         {
-            public string Endpoint => "https://example.invalid/api/v2";
+            public string Endpoint => "https://example.invalid/api";
             internal string Subject = "app:example";
             internal byte[] Data;
             internal bool Incomplete, Deny, Expire, Corrupt, InvalidGrant;
@@ -177,7 +177,11 @@ namespace Nebula.Tests
         {
             Assert.Throws<ArgumentException>(() => new NebulaApi("http://example.invalid", "key"));
             Assert.Throws<ArgumentException>(() => new NebulaApi("https://secret@example.invalid", "key"));
-            Assert.AreEqual("https://example.invalid/api/v2", new NebulaApi("https://example.invalid/api/v2/", "key").Endpoint);
+            Assert.AreEqual("https://example.invalid/api", NebulaApi.NormalizeEndpoint("https://example.invalid/"));
+            Assert.AreEqual("https://example.invalid/nebula/api", NebulaApi.NormalizeEndpoint("https://example.invalid/nebula"));
+            Assert.AreEqual("https://example.invalid/nebula/api", NebulaApi.NormalizeEndpoint("https://example.invalid/nebula/api/"));
+            Assert.Throws<ArgumentException>(() => NebulaApi.NormalizeEndpoint("https://example.invalid/api/v1/"));
+            Assert.AreEqual("https://example.invalid/api", new NebulaApi("https://example.invalid/api/", "key").Endpoint);
         }
     }
 }

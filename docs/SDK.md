@@ -29,6 +29,8 @@ For normal gameplay keep one client for each active identity and call it on Unit
 
 ## Runtime settings
 
+Set the HTTPS base URL in Nebula Settings. The runtime and Editor both accept `https://localhost:8443` or `https://localhost:8443/api`. For embedded hosts use `https://example.com/nebula` or `https://example.com/nebula/api`. Remove any version suffix from saved URLs. Changing the API endpoint starts a separate local cache.
+
 **Content Compatibility Version** is the exact compatibility ID sent to Nebula. New assets start at `1`. The sample keeps `sample-bundles`. Change it when existing bundles become incompatible, then publish for the new version. Existing staging sessions retain their chosen override. The target follows Unity’s active build profile.
 
 Use `NebulaClient.Create(settings, session)` with a dedicated authenticated NebulaApi for the same endpoint to override the public key. Only Production allows App keys. The key is readable in assets and builds. Leave it empty in public samples and supply it at runtime. Never serialize private credentials.
@@ -110,13 +112,13 @@ Each target descriptor lists the files and address bindings. Each file has an in
 
 ## Public App keys
 
-Sign in as an Administrator at `/Administrator`. To issue an App key through the API, send an authenticated `POST /api/v2/credentials` with a fresh UUID in `Idempotency-Key`.
+Sign in as an Administrator at `/Administrator`. To issue an App key through the API, send an authenticated `POST /api/credentials` with a fresh UUID in `Idempotency-Key`.
 
 ```json
 {"kind":"App","name":"Gallery previews"}
 ```
 
-Save the returned key once. Every App key reads all current and future public Production containers. Omit both scope fields. An empty `containerIds` array on an App identity is expected. Anyone who extracts the key can read the same content. Use access groups and server-verified entitlements for purchases.
+Save the returned key once. Every App key reads all current and future public Production containers. Omit both scope fields. An empty `containerIds` array on an App identity is expected. Anyone who extracts the key can read the same content. Use Protected containers and server-verified entitlements for purchases.
 
 ## Signed-in players
 
@@ -135,7 +137,7 @@ The client refreshes an active user session close to expiry within the server's 
 
 ## Embedded game accounts
 
-When the host mounts Nebula at `/nebula`, use the HTTPS base ending in `/nebula/api/v2`. Supply the exact stable subject that the host maps to this account. Generate a random 32-byte secret once per player and keep it in platform secure storage. Do not derive it from a bearer token, store it in settings or reuse it between accounts.
+When the host mounts Nebula at `/nebula`, use the HTTPS base ending in `/nebula/api`. Supply the exact stable subject that the host maps to this account. Generate a random 32-byte secret once per player and keep it in platform secure storage. Do not derive it from a bearer token, store it in settings or reuse it between accounts.
 
 ```csharp
 var api = NebulaApi.ForPlayer(settings.Endpoint, subject, cacheSecret, getBearerAsync);
@@ -162,4 +164,4 @@ Cancel and await outstanding work, release leases and dispose both clients on lo
 
 ## Delegated access
 
-If the game already has accounts, its trusted application backend can verify purchases and exchange an **Integration** credential for a short-lived production grant through `POST /api/v2/grants`. Only send the resulting access token to the authorized player. Construct `new NebulaClient(new NebulaApi(endpoint, accessToken), compatibilityId)`. Obtain fresh grants through the application when needed. Never embed Integration credentials or rely on client-provided inventory. Production updates and previews with an App key remain separate from this flow.
+If the game already has accounts, its trusted application backend can verify purchases and exchange an **Integration** credential for a short-lived production grant through `POST /api/grants`. Only send the resulting access token to the authorized player. Construct `new NebulaClient(new NebulaApi(endpoint, accessToken), compatibilityId)`. Obtain fresh grants through the application when needed. Never embed Integration credentials or rely on client-provided inventory. Production updates and previews with an App key remain separate from this flow.

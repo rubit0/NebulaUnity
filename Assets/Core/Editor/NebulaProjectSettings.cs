@@ -106,7 +106,7 @@ namespace Nebula.Editor
             {
                 check.SetEnabled(false);
                 status.text = "Connecting…";
-                try { await NebulaApi.CheckConnectionAsync(EndpointFor(Default)); status.text = "Connected to Nebula v2."; }
+                try { await NebulaApi.CheckConnectionAsync(EndpointFor(Default)); status.text = "Connected to Nebula."; }
                 catch (Exception ex) { status.text = ex.Message; }
                 finally { check.SetEnabled(true); }
             };

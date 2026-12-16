@@ -215,7 +215,7 @@ namespace Nebula.Tests
 
         private sealed class FakeApi : INebulaApi
         {
-            public string Endpoint => "https://nebula.invalid/api/v2";
+            public string Endpoint => "https://nebula.invalid/api";
             public string ReleaseId => _release.Id;
             public readonly ChannelView Slot = new ChannelView { ETag = "\"initial\"", Channel = "Dev" };
             public readonly Dictionary<string, List<string>> UploadKeys = new Dictionary<string, List<string>>();

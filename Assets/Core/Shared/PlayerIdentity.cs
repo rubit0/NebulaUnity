@@ -16,15 +16,19 @@ namespace Nebula.Shared
         private readonly byte[] key;
         private readonly string subject;
         private string verified;
-        private bool mismatched;
+        private bool isMismatched;
 
         internal PlayerIdentity(string endpoint, string account, byte[] secret,
             Func<CancellationToken, Task<string>> provider, Func<string, CancellationToken, Task<IdentityView>> verify)
         {
             if (string.IsNullOrWhiteSpace(account) || account.Length > 128 || account.Any(char.IsControl))
+            {
                 throw new ArgumentException("Supply the stable player subject.", nameof(account));
+            }
             if (secret == null || secret.Length != 32)
+            {
                 throw new ArgumentException("Supply a persistent random 32-byte player cache secret.", nameof(secret));
+            }
             this.provider = provider ?? throw new ArgumentNullException(nameof(provider));
             this.verify = verify;
             using var sha = SHA256.Create();
@@ -41,12 +45,18 @@ namespace Nebula.Shared
 
         internal void CheckAccount()
         {
-            if (mismatched) throw new InvalidOperationException("Player identity changed. Dispose clients and sign in again.");
+            if (isMismatched)
+            {
+                throw new InvalidOperationException("Player identity changed. Dispose clients and sign in again.");
+            }
         }
 
         internal void Reject(string token)
         {
-            if (verified == token) verified = null;
+            if (verified == token)
+            {
+                verified = null;
+            }
         }
 
         internal async Task<string> BearerAsync(CancellationToken ct)
@@ -58,18 +68,23 @@ namespace Nebula.Shared
                 var token = await provider(ct);
                 ct.ThrowIfCancellationRequested();
                 if (string.IsNullOrWhiteSpace(token) || token.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)))
+                {
                     throw new InvalidOperationException("Player bearer unavailable.");
+                }
                 if (token != verified)
                 {
                     var me = await verify(token, ct);
                     ct.ThrowIfCancellationRequested();
-                    mismatched = me?.Kind != "Player" || me.SubjectId != subject;
+                    isMismatched = me?.Kind != "Player" || me.SubjectId != subject;
                     CheckAccount();
                     verified = token;
                 }
                 return token;
             }
-            finally { gate.Release(); }
+            finally
+            {
+                gate.Release();
+            }
         }
 
         // Proof of a previous /me match only. Never use this to authorize a network request.
@@ -82,7 +97,10 @@ namespace Nebula.Shared
             var proof = Derive("verified");
             var file = new FileInfo(path);
             if (file.Exists && file.Length == proof.Length &&
-                CryptographicOperations.FixedTimeEquals(proof, File.ReadAllBytes(path))) return subject;
+                CryptographicOperations.FixedTimeEquals(proof, File.ReadAllBytes(path)))
+            {
+                return subject;
+            }
 
             await BearerAsync(ct);
             Directory.CreateDirectory(file.DirectoryName);
@@ -90,10 +108,19 @@ namespace Nebula.Shared
             try
             {
                 File.WriteAllBytes(temp, proof);
-                if (File.Exists(path)) File.Replace(temp, path, null);
-                else File.Move(temp, path);
+                if (File.Exists(path))
+                {
+                    File.Replace(temp, path, null);
+                }
+                else
+                {
+                    File.Move(temp, path);
+                }
             }
-            finally { File.Delete(temp); }
+            finally
+            {
+                File.Delete(temp);
+            }
             return subject;
         }
     }

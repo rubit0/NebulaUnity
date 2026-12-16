@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.IO;
 using NUnit.Framework;
 using Nebula.Editor;
@@ -10,6 +11,32 @@ namespace Nebula.Tests
 {
     public class PackageBoundaryTests
     {
+        [Test]
+        public void ExposeSdkDataThroughProperties()
+        {
+            var assemblies = new[]
+            {
+                typeof(NebulaClient).Assembly,
+                typeof(Nebula.Shared.NebulaSettings).Assembly,
+                typeof(NebulaPublisher).Assembly
+            };
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+            foreach (var assembly in assemblies)
+            {
+                foreach (var type in assembly.GetExportedTypes())
+                {
+                    if (type.IsEnum)
+                    {
+                        continue;
+                    }
+                    foreach (var field in type.GetFields(flags))
+                    {
+                        Assert.IsTrue(field.IsLiteral, $"{type.FullName}.{field.Name} should be a property.");
+                    }
+                }
+            }
+        }
+
         [Test]
         public void PackageUsesAssetBundles()
         {
@@ -54,13 +81,20 @@ namespace Nebula.Tests
                 Assert.That(parts, Does.Not.Contain("Tests"), path);
                 Assert.That(parts, Does.Not.Contain("Tests~"), path);
                 if (path.EndsWith(".cs"))
+                {
                     Assert.That(File.ReadAllText(path), Does.Not.Contain("using NUnit."), path);
-                if (!path.EndsWith(".asmdef")) continue;
+                }
+                if (!path.EndsWith(".asmdef"))
+                {
+                    continue;
+                }
 
                 var assembly = File.ReadAllText(path);
                 foreach (var reference in new[] { "TestAssemblies", "Nebula.Tests", "nunit.framework.dll",
                              "UnityEditor.TestRunner", "UnityEngine.TestRunner" })
+                {
                     Assert.That(assembly, Does.Not.Contain(reference), path);
+                }
             }
         }
     }

@@ -25,7 +25,13 @@ namespace Nebula.Tests
                 await lease.DisposeAsync();
                 Assert.That(releases, Is.EqualTo(1));
             }
-            finally { if (clone) Object.DestroyImmediate(clone); }
+            finally
+            {
+                if (clone)
+                {
+                    Object.DestroyImmediate(clone);
+                }
+            }
         }
     }
 }

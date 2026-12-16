@@ -13,37 +13,11 @@ namespace Nebula.Tests
 {
     public sealed class UgcTests
     {
-        private sealed class Server : INebulaApi
-        {
-            public string Endpoint => "https://example.invalid/api";
-            internal object Reply;
-            internal int Status;
-            internal string LastKey, LastPath, LastBody;
-            public Task<T> SendAsync<T>(string method, string path, object body = null, string key = null,
-                string ifMatch = null, string uploadFile = null, IProgress<float> progress = null, CancellationToken ct = default)
-            {
-                LastKey = key;
-                LastPath = method + " " + path;
-                LastBody = JsonConvert.SerializeObject(body);
-                if (Status != 0) throw new NebulaException(Status, "test", "test");
-                return Task.FromResult(JsonConvert.DeserializeObject<T>(JsonConvert.SerializeObject(Reply)));
-            }
-        }
-
         private string root;
-        private Server server;
+        private UgcServerStub server;
         private Guid id;
         private byte[] png;
         private DateTimeOffset now;
-        private NebulaUgcClient Client(byte identity = 1, long budget = 102400) =>
-            new NebulaUgcClient(server, root, new byte[] { identity }, budget) { Now = () => now };
-
-        private object Info(string state = "Published") => new
-        {
-            id, state, revision = 2, sha256 = ArtifactCache.Digest(png), byteLength = png.Length,
-            width = 2, height = 2, metadata = "stripes",
-            offlineUntil = state == "Pending" ? (DateTimeOffset?)null : now.AddHours(1)
-        };
 
         [SetUp]
         public void Setup()
@@ -58,14 +32,20 @@ namespace Nebula.Tests
                 image.Apply();
                 png = image.EncodeToPNG();
             }
-            finally { UnityEngine.Object.DestroyImmediate(image); }
-            server = new Server { Reply = new { item = Info(), pngBase64 = png } };
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(image);
+            }
+            server = new UgcServerStub { Reply = new { item = Info(), pngBase64 = png } };
         }
 
         [TearDown]
         public void Cleanup()
         {
-            if (Directory.Exists(root)) Directory.Delete(root, true);
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
         }
 
         [Test]
@@ -73,8 +53,18 @@ namespace Nebula.Tests
         {
             var secret = Enumerable.Range(1, 32).Select(n => (byte)n).ToArray();
             var metadata = JsonConvert.SerializeObject(new { version = 1, design = new { tags = new[] { "stripe", "水" } } });
-            var item = new { id, state = "Private", revision = 1, sha256 = ArtifactCache.Digest(png),
-                byteLength = png.Length, width = 2, height = 2, metadata, offlineUntil = now.AddMinutes(10) };
+            var item = new
+            {
+                id,
+                state = "Private",
+                revision = 1,
+                sha256 = ArtifactCache.Digest(png),
+                byteLength = png.Length,
+                width = 2,
+                height = 2,
+                metadata,
+                offlineUntil = now.AddMinutes(10)
+            };
             server.Reply = new { item, pngBase64 = png };
             NebulaUgcClient Player(string account, string bearer)
             {
@@ -82,8 +72,10 @@ namespace Nebula.Tests
                 return new NebulaUgcClient(server, root, api.UgcScopeKey(), 102400) { Now = () => now };
             }
 
-            using (var original = Player("owner", "first")) await original.DownloadAsync(id);
-            using (var other = Player("viewer", "first")) Assert.IsNull(other.ReadOffline(id));
+            using (var original = Player("owner", "first"))
+                await original.DownloadAsync(id);
+            using (var other = Player("viewer", "first"))
+                Assert.IsNull(other.ReadOffline(id));
             using var restarted = Player("owner", "rotated");
             Assert.AreEqual(metadata, restarted.ReadOffline(id).Item.Metadata);
             now = now.AddMinutes(10);
@@ -94,10 +86,21 @@ namespace Nebula.Tests
         [TestCase("Private")]
         public async Task CreatorCanReopenUntilAccessIsWithdrawn(string state)
         {
-            var descriptor = new { id, state, revision = 1, sha256 = ArtifactCache.Digest(png),
-                byteLength = png.Length, width = 2, height = 2, metadata = "", offlineUntil = now.AddMinutes(5) };
+            var descriptor = new
+            {
+                id,
+                state,
+                revision = 1,
+                sha256 = ArtifactCache.Digest(png),
+                byteLength = png.Length,
+                width = 2,
+                height = 2,
+                metadata = "",
+                offlineUntil = now.AddMinutes(5)
+            };
             server.Reply = new { item = descriptor, pngBase64 = png };
-            using (var online = Client()) await online.DownloadAsync(id);
+            using (var online = Client())
+                await online.DownloadAsync(id);
             using var client = Client();
             Assert.AreEqual(state, client.ReadOffline(id).Item.State);
             server.Reply = new { items = new[] { descriptor }, missing = Array.Empty<Guid>() };
@@ -113,8 +116,17 @@ namespace Nebula.Tests
         public async Task ShareUsesCurrentRevisionAndHonorsServerPolicy(string state)
         {
             using var client = Client();
-            object Receipt(string value, int revision) => new { id, state = value, revision,
-                sha256 = ArtifactCache.Digest(png), byteLength = png.Length, width = 2, height = 2, metadata = "" };
+            object Receipt(string value, int revision) => new
+            {
+                id,
+                state = value,
+                revision,
+                sha256 = ArtifactCache.Digest(png),
+                byteLength = png.Length,
+                width = 2,
+                height = 2,
+                metadata = ""
+            };
             server.Reply = Receipt("Private", 1);
             var image = await client.UploadAsync(png, "", Guid.NewGuid(), UgcVisibility.Private);
             StringAssert.Contains("Private", server.LastBody);
@@ -176,12 +188,18 @@ namespace Nebula.Tests
         [Test]
         public async Task ReopenOfflineThenWithdrawWithoutFetchingTheImageAgain()
         {
-            using (var online = Client()) CollectionAssert.AreEqual(png, (await online.DownloadAsync(id)).Png);
-            using (var other = Client(2)) Assert.IsNull(other.ReadOffline(id));
+            using (var online = Client())
+                CollectionAssert.AreEqual(png, (await online.DownloadAsync(id)).Png);
+            using (var other = Client(2))
+                Assert.IsNull(other.ReadOffline(id));
             using var client = Client();
             Assert.AreEqual("stripes", client.ReadOffline(id).Item.Metadata);
             int count = 0;
-            client.Unavailable += gone => { Assert.AreEqual(id, gone); count++; };
+            client.Unavailable += gone =>
+            {
+                Assert.AreEqual(id, gone);
+                count++;
+            };
             server.Reply = new { items = new[] { Info("Unlisted") }, missing = Array.Empty<Guid>() };
             await client.SyncAsync();
             Assert.Zero(count);
@@ -244,6 +262,44 @@ namespace Nebula.Tests
             server.Status = 403;
             Assert.ThrowsAsync<NebulaException>(() => client.SyncAsync());
             Assert.AreEqual(id, removed);
+        }
+
+        private NebulaUgcClient Client(byte identity = 1, long budget = 102400) =>
+            new NebulaUgcClient(server, root, new byte[] { identity }, budget) { Now = () => now };
+
+        private object Info(string state = "Published") => new
+        {
+            id,
+            state,
+            revision = 2,
+            sha256 = ArtifactCache.Digest(png),
+            byteLength = png.Length,
+            width = 2,
+            height = 2,
+            metadata = "stripes",
+            offlineUntil = state == "Pending" ? (DateTimeOffset?)null : now.AddHours(1)
+        };
+    }
+
+    internal sealed class UgcServerStub : INebulaApi
+    {
+        public string Endpoint => "https://example.invalid/api";
+
+        internal object Reply;
+        internal int Status;
+        internal string LastKey, LastPath, LastBody;
+
+        public Task<T> SendAsync<T>(string method, string path, object body = null, string key = null,
+            string ifMatch = null, string uploadFile = null, IProgress<float> progress = null, CancellationToken ct = default)
+        {
+            LastKey = key;
+            LastPath = method + " " + path;
+            LastBody = JsonConvert.SerializeObject(body);
+            if (Status != 0)
+            {
+                throw new NebulaException(Status, "test", "test");
+            }
+            return Task.FromResult(JsonConvert.DeserializeObject<T>(JsonConvert.SerializeObject(Reply)));
         }
     }
 }

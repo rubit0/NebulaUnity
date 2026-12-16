@@ -30,13 +30,18 @@ namespace Nebula.Shared
             var delay = Math.Max(after * 1000, Math.Min(8000, 1000 << attempt)) +
                 Math.Abs(Guid.NewGuid().GetHashCode() % 400);
             if (logging != NebulaLogLevel.Off)
+            {
                 Debug.LogWarning($"[Nebula] Connection interrupted. Retry {attempt + 1}/{Retries} in {delay / 1000f:F1}s.");
+            }
             return Task.Delay(delay, ct);
         }
 
         internal void Trace(string message)
         {
-            if (logging == NebulaLogLevel.Verbose) Debug.Log("[Nebula] " + message);
+            if (logging == NebulaLogLevel.Verbose)
+            {
+                Debug.Log("[Nebula] " + message);
+            }
         }
     }
 }

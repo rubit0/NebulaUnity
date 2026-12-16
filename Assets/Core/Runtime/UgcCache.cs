@@ -23,45 +23,71 @@ namespace Nebula.Runtime
             prefix = ArtifactCache.Digest(key) + "-";
         }
 
-        private string PathFor(Guid id) => Path.Combine(root, prefix + id.ToString("N") + ".ugc");
         internal void Remove(Guid id)
         {
-            if (Directory.Exists(root)) File.Delete(PathFor(id));
+            if (Directory.Exists(root))
+            {
+                File.Delete(PathFor(id));
+            }
         }
 
         internal void Clear()
         {
-            if (!Directory.Exists(root)) return;
-            foreach (var file in Directory.EnumerateFiles(root, prefix + "*.ugc")) File.Delete(file);
+            if (!Directory.Exists(root))
+            {
+                return;
+            }
+            foreach (var file in Directory.EnumerateFiles(root, prefix + "*.ugc"))
+            {
+                File.Delete(file);
+            }
         }
 
         internal static void Verify(UgcDownload download)
         {
-            if (download?.Item == null) throw new InvalidDataException("Missing image.");
+            if (download?.Item == null)
+            {
+                throw new InvalidDataException("Missing image.");
+            }
             download.Item.Validate();
             UgcImage.CheckPng(download.Png, download.Item);
             if (ArtifactCache.Digest(download.Png) != download.Item.Sha256)
+            {
                 throw new InvalidDataException("Incorrect image digest.");
+            }
         }
 
         internal UgcDownload Read(Guid id, DateTimeOffset now)
         {
             var path = PathFor(id);
-            if (!File.Exists(path)) return null;
+            if (!File.Exists(path))
+            {
+                return null;
+            }
             try
             {
                 using var input = new BinaryReader(File.OpenRead(path));
                 var length = input.ReadInt32();
-                if (length <= 0 || length > 65536) throw new InvalidDataException();
+                if (length <= 0 || length > 65536)
+                {
+                    throw new InvalidDataException();
+                }
                 var header = input.ReadBytes(length);
                 using var mac = new HMACSHA256(key);
                 if (!CryptographicOperations.FixedTimeEquals(mac.ComputeHash(header), input.ReadBytes(32)))
+                {
                     throw new InvalidDataException();
+                }
                 var item = JsonConvert.DeserializeObject<UgcImage>(Encoding.UTF8.GetString(header));
-                if (item == null || item.Id != id || !ValidUntil(item, now)) throw new InvalidDataException();
+                if (item == null || item.Id != id || !HasValidLease(item, now))
+                {
+                    throw new InvalidDataException();
+                }
                 item.Validate();
                 if (input.BaseStream.Length - input.BaseStream.Position != item.ByteLength)
+                {
                     throw new InvalidDataException();
+                }
                 var download = new UgcDownload(item, input.ReadBytes(item.ByteLength));
                 Verify(download);
                 return download;
@@ -73,7 +99,7 @@ namespace Nebula.Runtime
             }
         }
 
-        internal static bool ValidUntil(UgcImage item, DateTimeOffset now) =>
+        internal static bool HasValidLease(UgcImage item, DateTimeOffset now) =>
             item.OfflineUntil > now && item.OfflineUntil <= now.AddHours(24).AddMinutes(1) &&
             (item.State == "Published" || item.State == "Unlisted" || item.State == "Private" || item.State == "Pending");
 
@@ -82,7 +108,11 @@ namespace Nebula.Runtime
             var item = download.Item;
             var header = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(item));
             long required = header.Length + 36 + download.Png.Length;
-            if (!ValidUntil(item, now) || required > budget) { Remove(item.Id); return; }
+            if (!HasValidLease(item, now) || required > budget)
+            {
+                Remove(item.Id);
+                return;
+            }
             Directory.CreateDirectory(root);
             var path = PathFor(item.Id);
             var files = new DirectoryInfo(root).GetFiles("*.ugc").Where(f => f.FullName != path)
@@ -90,7 +120,10 @@ namespace Nebula.Runtime
             long size = files.Sum(f => f.Length);
             foreach (var file in files)
             {
-                if (size + required <= budget) break;
+                if (size + required <= budget)
+                {
+                    break;
+                }
                 size -= file.Length;
                 file.Delete();
             }
@@ -105,10 +138,21 @@ namespace Nebula.Runtime
                     output.Write(mac.ComputeHash(header));
                     output.Write(download.Png);
                 }
-                if (File.Exists(path)) File.Replace(temp, path, null);
-                else File.Move(temp, path);
+                if (File.Exists(path))
+                {
+                    File.Replace(temp, path, null);
+                }
+                else
+                {
+                    File.Move(temp, path);
+                }
             }
-            finally { File.Delete(temp); }
+            finally
+            {
+                File.Delete(temp);
+            }
         }
+
+        private string PathFor(Guid id) => Path.Combine(root, prefix + id.ToString("N") + ".ugc");
     }
 }

@@ -14,5 +14,5 @@ MonoBehaviour:
   m_EditorClassIdentifier: NebulaEditor::Nebula.Editor.NebulaProjectSettings
   settingsGuid: a800925a8fe204b89bf6b396dea2ff5c
   publishingUrl:
-  RestoreStaging: 1
-  RevealBuild: 0
+  restoreStaging: 1
+  revealBuild: 0

@@ -14,26 +14,56 @@ namespace Nebula.Editor
 {
     public sealed partial class NebulaWorkspace
     {
-        private sealed class ContainerInfo { public string Id { get; set; } public string Name { get; set; } }
-        private sealed class Page<T> { public T[] Items { get; set; } public bool HasMore { get; set; } }
+        private sealed class ContainerInfo
+        {
+            public string Id { get; set; }
+            public string Name { get; set; }
+        }
+
+        private sealed class Page<T>
+        {
+            public T[] Items { get; set; }
+            public bool HasMore { get; set; }
+        }
+
         private sealed class Review
         {
-            public List<string> Descriptors = new List<string>();
-            public string Profile;
-            public string Notes = "";
-            public string ReleaseId;
-            public int Version;
-            public bool Interrupted;
+            public List<string> Descriptors { get; set; } = new List<string>();
+            public string Profile { get; set; }
+            public string Notes { get; set; } = "";
+            public string ReleaseId { get; set; }
+            public int Version { get; set; }
+            public bool Interrupted { get; set; }
         }
 
         [NonSerialized] private Review stage;
+
         [NonSerialized] private string statePath;
+
         [NonSerialized] private string signedEndpoint;
+
         [NonSerialized] private ChannelView[] channels;
+
         [NonSerialized] private string impact;
 
-        internal static bool Allowed(IdentityView user, string permission, string id) =>
+        internal static bool IsAllowed(IdentityView user, string permission, string id) =>
             user?.CanPublishTo(id, permission) == true;
+
+        internal static long ChangedBytes(StagedArtifact stage, NebulaPublisher.Artifact[] previous)
+        {
+            var existing = previous.Where(f => f.Target == stage.Target && f.CompatibilityId == stage.CompatibilityId)
+                .Select(f => (f.Sha256, f.ByteLength)).ToHashSet();
+            return stage.Files.Where(f => !existing.Contains((f.Sha256, f.ByteLength))).Sum(f => f.ByteLength);
+        }
+
+        internal static string Changes(ContentEntry[] old, ContentEntry[] next)
+        {
+            var previous = old.ToDictionary(e => e.Address);
+            var current = next.ToDictionary(e => e.Address);
+            int changed = current.Keys.Intersect(previous.Keys).Count(key =>
+                NebulaPublication.EntrySignature(new[] { previous[key] }) != NebulaPublication.EntrySignature(new[] { current[key] }));
+            return $"{current.Keys.Except(previous.Keys).Count()} added, {changed} edited, {previous.Keys.Except(current.Keys).Count()} removed";
+        }
 
         private void Status(string text, bool warn = false)
         {
@@ -46,11 +76,20 @@ namespace Nebula.Editor
         {
             var busy = pending != null;
             var endpoint = PublishingUrl;
-            if (api != null && endpoint != signedEndpoint) Logout();
+            if (api != null && endpoint != signedEndpoint)
+            {
+                Logout();
+            }
             Uri uri = null;
             string problem = null;
-            try { uri = new Uri(NebulaApi.NormalizeEndpoint(endpoint)); }
-            catch (ArgumentException ex) { problem = ex.Message; }
+            try
+            {
+                uri = new Uri(NebulaApi.NormalizeEndpoint(endpoint));
+            }
+            catch (ArgumentException ex)
+            {
+                problem = ex.Message;
+            }
             var valid = uri != null;
             Q<Label>("endpoint").text = valid ? uri.Authority : "Choose HTTPS settings";
             Q<Label>("endpoint").tooltip = valid ? uri.AbsoluteUri : problem;
@@ -60,18 +99,26 @@ namespace Nebula.Editor
             Enable("account", !busy && valid);
             Enable("controls", !busy);
             ShowElement("cancel", busy);
-            if (!busy) { ShowElement("progress", false); ShowElement("code", false); }
+            if (!busy)
+            {
+                ShowElement("progress", false);
+                ShowElement("code", false);
+            }
             foreach (var name in new[] { "container", "save", "validate", "add", "search", "filter", "build", "import", "profile", "notes" })
+            {
                 Enable(name, publication);
+            }
             var id = publication ? publication.ContainerId : "";
-            var canPublish = Allowed(identity, "publish", id);
+            var canPublish = IsAllowed(identity, "publish", id);
             Enable("browse", publication && identity?.Permissions?.Contains("publish") == true);
             Enable("refresh", publication && canPublish);
             Enable("publish", publication && canPublish && stage?.Descriptors?.Count > 0 && channels != null);
             foreach (var channel in new[] { "Dev", "Production" })
+            {
                 Enable(channel == "Dev" ? "dev" : "production",
-                    publication && Allowed(identity, "promote" + channel, id) && !string.IsNullOrEmpty(stage?.ReleaseId) &&
+                    publication && IsAllowed(identity, "promote" + channel, id) && !string.IsNullOrEmpty(stage?.ReleaseId) &&
                     channels?.Any(c => c.Channel == channel && c.ReleaseId != stage.ReleaseId) == true);
+            }
         }
 
         private void Logout()
@@ -82,25 +129,43 @@ namespace Nebula.Editor
             channels = null;
             impact = null;
             Q<Label>("code").text = "";
-            if (review) ReviewStaging();
+            if (isReview)
+            {
+                ReviewStaging();
+            }
             Status("Signed out. Local editing is available.");
         }
 
         private async void Run(Func<CancellationToken, Task> action)
         {
-            if (pending != null) return;
+            if (pending != null)
+            {
+                return;
+            }
             using var cancel = new CancellationTokenSource();
             pending = cancel;
             UpdateState();
-            try { await action(cancel.Token); }
+            try
+            {
+                await action(cancel.Token);
+            }
             catch (OperationCanceledException)
             {
-                if (pending == cancel) Status("Cancelled. Resume an interrupted publish with the same staged files and notes.");
+                if (pending == cancel)
+                {
+                    Status("Cancelled. Resume an interrupted publish with the same staged files and notes.");
+                }
             }
             catch (Exception ex)
             {
-                if (pending != cancel) return;
-                if (ex is NebulaException error && error.Status == 401) Logout();
+                if (pending != cancel)
+                {
+                    return;
+                }
+                if (ex is NebulaException error && error.Status == 401)
+                {
+                    Logout();
+                }
                 Status(ex.Message, true);
             }
             finally
@@ -144,12 +209,22 @@ namespace Nebula.Editor
                 var page = await api.SendAsync<Page<ContainerInfo>>("GET", $"/containers?page={number++}&pageSize=100", ct: ct);
                 foreach (var info in page.Items)
                 {
-                    if (!seen.Add(info.Id)) throw new InvalidDataException("Container list changed. Refresh and retry.");
+                    if (!seen.Add(info.Id))
+                    {
+                        throw new InvalidDataException("Container list changed. Refresh and retry.");
+                    }
                     menu.AddItem(info.Name + "   ·   " + info.Id, info.Id == publication.ContainerId, () => SetContainer(info.Id));
                 }
-                if (!page.HasMore || page.Items.Length == 0) break;
+                if (!page.HasMore || page.Items.Length == 0)
+                {
+                    break;
+                }
             }
-            if (seen.Count == 0) { Status("No assigned containers. Contact the project administrator.", true); return; }
+            if (seen.Count == 0)
+            {
+                Status("No assigned containers. Contact the project administrator.", true);
+                return;
+            }
             var button = Q<Button>("browse");
             menu.DropDown(button.worldBound, button, DropdownMenuSizeMode.Content);
         }
@@ -185,47 +260,80 @@ namespace Nebula.Editor
                 var scope = Hash128.Compute((PublishingUrl ?? "") + "\n" +
                     AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(publication)) + "\n" + publication.ContainerId);
                 statePath = Path.Combine("Library", "Nebula", "Workspace", scope + ".json");
-                if (NebulaProjectSettings.instance.RestoreStaging && File.Exists(statePath))
+                if (NebulaProjectSettings.instance.CanRestoreStaging && File.Exists(statePath))
                 {
-                    try { stage = JsonConvert.DeserializeObject<Review>(File.ReadAllText(statePath)) ?? new Review(); }
-                    catch (JsonException) { Status("Saved staging state is invalid. Import the original descriptors.", true); }
+                    try
+                    {
+                        stage = JsonConvert.DeserializeObject<Review>(File.ReadAllText(statePath)) ?? new Review();
+                    }
+                    catch (JsonException)
+                    {
+                        Status("Saved staging state is invalid. Import the original descriptors.", true);
+                    }
                 }
             }
-            if (string.IsNullOrWhiteSpace(stage.Profile)) stage.Profile = project ? project.ContentCompatibilityVersion : "1";
+            if (string.IsNullOrWhiteSpace(stage.Profile))
+            {
+                stage.Profile = project ? project.ContentCompatibilityVersion : "1";
+            }
             Q<TextField>("notes").SetValueWithoutNotify(stage.Notes);
             Q<TextField>("profile").SetValueWithoutNotify(stage.Profile);
-            if (review) ReviewStaging();
+            if (isReview)
+            {
+                ReviewStaging();
+            }
         }
 
         private void SaveStaging()
         {
-            if (statePath == null) return;
+            if (statePath == null)
+            {
+                return;
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(statePath));
             var temp = statePath + ".tmp";
             File.WriteAllText(temp, JsonConvert.SerializeObject(stage));
-            if (NebulaProjectSettings.instance.RestoreStaging && File.Exists(statePath)) File.Replace(temp, statePath, null);
-            else File.Move(temp, statePath);
+            if (File.Exists(statePath))
+            {
+                File.Replace(temp, statePath, null);
+            }
+            else
+            {
+                File.Move(temp, statePath);
+            }
         }
 
         private Task Build(CancellationToken ct)
         {
-            if (!ValidateContent(true)) return Task.CompletedTask;
+            if (!ValidateContent(true))
+            {
+                return Task.CompletedTask;
+            }
             var artifact = BundleBuilder.Build(publication, EditorUserBuildSettings.activeBuildTarget, stage.Profile);
             Include(artifact);
-            if (NebulaProjectSettings.instance.RevealBuild) EditorUtility.RevealInFinder(artifact.DescriptorPath);
+            if (NebulaProjectSettings.instance.CanRevealBuild)
+            {
+                EditorUtility.RevealInFinder(artifact.DescriptorPath);
+            }
             return Task.CompletedTask;
         }
 
         private Task Import(CancellationToken ct)
         {
             var path = EditorUtility.OpenFilePanel("Select artifact.json", "Library/Nebula/Builds", "json");
-            if (!string.IsNullOrEmpty(path)) Include(StagedArtifact.Load(path));
+            if (!string.IsNullOrEmpty(path))
+            {
+                Include(StagedArtifact.Load(path));
+            }
             return Task.CompletedTask;
         }
 
         private void Include(StagedArtifact file)
         {
-            if (file.ContainerId != publication.ContainerId) throw new InvalidDataException("Choose the matching container first.");
+            if (file.ContainerId != publication.ContainerId)
+            {
+                throw new InvalidDataException("Choose the matching container first.");
+            }
             stage.Descriptors.RemoveAll(path => File.Exists(path) && StagedArtifact.Load(path).Target == file.Target);
             stage.Descriptors.Add(file.DescriptorPath);
             stage.Interrupted = false;
@@ -238,7 +346,10 @@ namespace Nebula.Editor
 
         private void ReviewStaging()
         {
-            if (stage == null) return;
+            if (stage == null)
+            {
+                return;
+            }
             Q<Label>("target").text = EditorUserBuildSettings.activeBuildTarget + "   ·   Unity " + Application.unityVersion;
             var container = Q<VisualElement>("staging");
             container.Clear();
@@ -273,7 +384,10 @@ namespace Nebula.Editor
                     }
                     text = $"{item.Target}   ·   {item.CompatibilityId}\n{EditorUtility.FormatBytes(item.ByteLength)}   ·   {item.Entries.Length} addresses   ·   {item.Files.Length} bundles";
                 }
-                catch (Exception ex) { text = ex.Message; }
+                catch (Exception ex)
+                {
+                    text = ex.Message;
+                }
                 var label = new Label(text) { tooltip = path, enableRichText = false };
                 label.AddToClassList("grow");
                 label.AddToClassList("hint");
@@ -286,31 +400,19 @@ namespace Nebula.Editor
                     SaveStaging();
                     ReviewStaging();
                     UpdateState();
-                }) { text = "Remove" });
+                })
+                { text = "Remove" });
                 container.Add(row);
-                if (details != null) container.Add(details);
+                if (details != null)
+                {
+                    container.Add(details);
+                }
             }
             Q<Label>("size").text = stage.Descriptors.Count == 0 ? "No staged artifacts" : EditorUtility.FormatBytes(total) + " total";
             Q<Label>("impact").text = impact ?? "Stage every target before publishing. Refresh to compare with the current releases.";
             Q<Label>("release").text = string.IsNullOrEmpty(stage.ReleaseId) ? "No release published here yet." :
                 $"Last published   v{stage.Version}\n{stage.ReleaseId}";
             Q<Button>("publish").text = stage.Interrupted ? "Resume publish" : "Publish release";
-        }
-
-        internal static long ChangedBytes(StagedArtifact stage, NebulaPublisher.Artifact[] previous)
-        {
-            var existing = previous.Where(f => f.Target == stage.Target && f.CompatibilityId == stage.CompatibilityId)
-                .Select(f => (f.Sha256, f.ByteLength)).ToHashSet();
-            return stage.Files.Where(f => !existing.Contains((f.Sha256, f.ByteLength))).Sum(f => f.ByteLength);
-        }
-
-        internal static string Changes(ContentEntry[] old, ContentEntry[] next)
-        {
-            var previous = old.ToDictionary(e => e.Address);
-            var current = next.ToDictionary(e => e.Address);
-            int changed = current.Keys.Intersect(previous.Keys).Count(key =>
-                NebulaPublication.EntrySignature(new[] { previous[key] }) != NebulaPublication.EntrySignature(new[] { current[key] }));
-            return $"{current.Keys.Except(previous.Keys).Count()} added, {changed} edited, {previous.Keys.Except(current.Keys).Count()} removed";
         }
 
         private async Task Refresh(CancellationToken ct)
@@ -324,15 +426,28 @@ namespace Nebula.Editor
             var lines = new List<string>();
             foreach (var channel in result.Items)
             {
-                if (channel.ReleaseId == null) { lines.Add(channel.Channel + "   ·   empty"); continue; }
-                if (!Guid.TryParseExact(channel.ReleaseId, "D", out _)) throw new InvalidDataException("Invalid release ID.");
+                if (channel.ReleaseId == null)
+                {
+                    lines.Add(channel.Channel + "   ·   empty");
+                    continue;
+                }
+                if (!Guid.TryParseExact(channel.ReleaseId, "D", out _))
+                {
+                    throw new InvalidDataException("Invalid release ID.");
+                }
                 var active = await api.SendAsync<NebulaPublisher.Release>("GET", path + "/releases/" + channel.ReleaseId, ct: ct);
                 lines.Add($"{channel.Channel}   ·   v{active.Version}   ·   {EditorUtility.FormatBytes(active.Artifacts.Sum(a => a.ByteLength))}");
-                if (next == null) continue;
+                if (next == null)
+                {
+                    continue;
+                }
                 lines.Add($"{EditorUtility.FormatBytes(staged.Sum(s => ChangedBytes(s, active.Artifacts)))} new bytes vs this channel before reuse from other releases");
                 lines.Add(Changes(active.Entries ?? Array.Empty<ContentEntry>(), next));
                 var removed = active.Artifacts.Select(a => a.Target).Except(staged.Select(s => s.Target)).ToArray();
-                if (removed.Length > 0) lines.Add("Missing targets: " + string.Join(", ", removed));
+                if (removed.Length > 0)
+                {
+                    lines.Add("Missing targets: " + string.Join(", ", removed));
+                }
             }
             channels = result.Items;
             impact = string.Join("\n", lines);
@@ -340,35 +455,44 @@ namespace Nebula.Editor
             Status("Reviewed current channel assignments. Promotion is always a separate action.");
         }
 
-        private sealed class Transfer : IProgress<float>
-        {
-            public Action<float> OnReport;
-            public void Report(float value) => OnReport(value);
-        }
-
         private async Task Publish(CancellationToken ct)
         {
-            if (!ValidateContent(true)) return;
+            if (!ValidateContent(true))
+            {
+                return;
+            }
             var files = stage.Descriptors.Select(StagedArtifact.Load).OrderBy(f => f.Target, StringComparer.Ordinal).ToArray();
             var expected = NebulaPublication.EntrySignature(publication.Items.Select(item => item.Describe()));
             foreach (var file in files)
+            {
                 if (expected != NebulaPublication.EntrySignature(file.Entries) ||
                     (file.Target == EditorUserBuildSettings.activeBuildTarget.ToString() && file.SourceFingerprint != publication.Fingerprint()))
+                {
                     throw new InvalidDataException($"Rebuild {file.Target}. Its entry map or dependencies have changed.");
+                }
+            }
             if (!EditorUtility.DisplayDialog("Publish release", $"Finalize {files.Length} staged target(s) for {publication.ContainerId}?\n{impact}\n\nNo channels will move.", "Publish", "Cancel"))
+            {
                 return;
+            }
             var bar = Q<ProgressBar>("progress");
             bar.value = 0;
             bar.title = "Verifying staged files…";
             ShowElement("progress", true);
             var uploads = files.SelectMany(f => f.Files).ToArray();
-            var progress = new Transfer { OnReport = value =>
+            var progress = new WorkspaceProgress
             {
-                if (ct.IsCancellationRequested) return;
+                OnReport = value =>
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    return;
+                }
                 bar.value = value;
                 var index = (int)(value * (uploads.Length + 1));
                 bar.title = index < uploads.Length ? $"{uploads[index].Target} bundle {index + 1}/{uploads.Length}   ·   {value * (uploads.Length + 1) - index:P0}" : "Finalizing…";
-            } };
+            }
+            };
             stage.Interrupted = true;
             SaveStaging();
             var published = await new NebulaPublisher(api).PublishAsync(publication.ContainerId, files, stage.Notes, progress, ct);
@@ -384,11 +508,20 @@ namespace Nebula.Editor
         {
             var slot = channels.Single(c => c.Channel == channel.ToString());
             if (!EditorUtility.DisplayDialog("Promote release", $"Point {channel} at v{stage.Version} for {publication.ContainerId}?\n\n{impact}", "Promote", "Cancel"))
+            {
                 return;
+            }
             await new NebulaPublisher(api).PromoteReviewedAsync(publication.ContainerId, stage.ReleaseId, channel, slot.ETag, ct);
             channels = null;
             await Refresh(ct);
             Status($"Promoted v{stage.Version} to {channel}.");
         }
+    }
+
+    internal sealed class WorkspaceProgress : IProgress<float>
+    {
+        public Action<float> OnReport { get; set; }
+
+        public void Report(float value) => OnReport(value);
     }
 }

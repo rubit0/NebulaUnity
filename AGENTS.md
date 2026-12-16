@@ -8,6 +8,14 @@ This repository is the Unity 6.7+ client and publisher for the Nebula backend. S
 - `Runtime` in NebulaUnity and `Editor` in NebulaEditor depend on NebulaShared. Keep UnityEditor out of Runtime and Shared. Both interfaces use UI Toolkit. Keep game code and rendering dependencies out of the SDK.
 - `Samples/MainSample` hosts the development scene. Use `python3 scripts/package-upm.py` to stage it at `Samples~/MainSample` for distribution. Keep tests outside the UPM root.
 
+## C# conventions
+
+Use C# 9 and .NET Standard 2.1. Follow .editorconfig, use Allman braces for every conditional and avoid regions. Document public APIs with XML comments. Use PascalCase for public members, camelCase for fields and an optional underscore for nonserialized private fields. Start methods with verbs and boolean names with is, has or can. Keep wire names aligned with the backend.
+
+Expose properties. Serialize private fields with [SerializeField] and shared data properties with [field: SerializeField]. Add tooltips and ranges to tunable values. Keep one MonoBehaviour per matching file. Only nest small related data types one level deep. Order nested types, events, properties, fields, constructors, Unity messages, public methods and private methods. Give shared overload implementations a distinct name.
+
+Cache component references at startup. Avoid allocations in frame loops. Use Task for asynchronous I/O, coroutines for frame sequences and Action events with paired subscriptions and unsubscriptions.
+
 ## Publishing
 
 NebulaWorkspace edits NebulaPublication assets, validates sources and stages output from BundleBuilder. Build one AssetBundle per address plus shared dependencies. Build the active target with the intended compatibility ID. Address maps must agree across targets. NebulaPublisher validates ZIP length and digest and reconciles interrupted requests under Library/Nebula/Jobs. Preserve idempotency keys on retries and normalize entry metadata order. Never store private credentials in assets or any credentials in job files. Finalize only after every target verifies. Promotion is explicit and requires a reviewed channel revision.

@@ -12,26 +12,26 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: bb4761d6a68da4f978dd50c840c2394f, type: 3}
   m_Name: Shapes
   m_EditorClassIdentifier:
-  ContainerId: shapes
-  Items:
-  - Source: {fileID: 8356105847650220526, guid: 73e649a4539bb4ff9bdce5b00a261a8d, type: 3}
-    Address: shapes/cube
-    Key: cube
-    Kind: Prefab
-    Tags:
+  <ContainerId>k__BackingField: shapes
+  <Items>k__BackingField:
+  - <Source>k__BackingField: {fileID: 8356105847650220526, guid: 73e649a4539bb4ff9bdce5b00a261a8d, type: 3}
+    <Address>k__BackingField: shapes/cube
+    <Key>k__BackingField: cube
+    <Kind>k__BackingField: Prefab
+    <Tags>k__BackingField:
     - sample
-    Metadata:
-  - Source: {fileID: 5013653974183900508, guid: a391ccab962ee49389a5c98628ce240a, type: 3}
-    Address: shapes/cylinder
-    Key: cylinder
-    Kind: Prefab
-    Tags:
+    <Metadata>k__BackingField:
+  - <Source>k__BackingField: {fileID: 5013653974183900508, guid: a391ccab962ee49389a5c98628ce240a, type: 3}
+    <Address>k__BackingField: shapes/cylinder
+    <Key>k__BackingField: cylinder
+    <Kind>k__BackingField: Prefab
+    <Tags>k__BackingField:
     - sample
-    Metadata:
-  - Source: {fileID: 2197563533010483479, guid: b8eea80cadba042a7bb4fcb6a3a6d0b4, type: 3}
-    Address: shapes/sphere
-    Key: sphere
-    Kind: Prefab
-    Tags:
+    <Metadata>k__BackingField:
+  - <Source>k__BackingField: {fileID: 2197563533010483479, guid: b8eea80cadba042a7bb4fcb6a3a6d0b4, type: 3}
+    <Address>k__BackingField: shapes/sphere
+    <Key>k__BackingField: sphere
+    <Kind>k__BackingField: Prefab
+    <Tags>k__BackingField:
     - sample
-    Metadata:
+    <Metadata>k__BackingField:

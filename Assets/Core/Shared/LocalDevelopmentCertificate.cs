@@ -4,7 +4,6 @@ using System.IO;
 using System.Security.Cryptography.X509Certificates;
 using UnityEngine.Networking;
 
-
 namespace Nebula.Shared
 {
     // An explicit, project-local pin for the Docker development server.
@@ -12,17 +11,23 @@ namespace Nebula.Shared
     {
         private const string Path = "Library/Nebula/localhost-8443.cer";
         private readonly byte[] _expected;
+
         private LocalDevelopmentCertificate(byte[] expected) => _expected = expected;
 
         internal static void Apply(UnityWebRequest request)
         {
             if (request.uri.GetLeftPart(UriPartial.Authority) != "https://localhost:8443" ||
-                request.redirectLimit != 0 || !File.Exists(Path)) return;
+                request.redirectLimit != 0 || !File.Exists(Path))
+            {
+                return;
+            }
             var bytes = File.ReadAllBytes(Path);
             using var certificate = new X509Certificate2(bytes);
             var now = DateTime.Now;
             if (now < certificate.NotBefore || now > certificate.NotAfter)
+            {
                 throw new InvalidOperationException("The local Nebula certificate is outside its validity period.");
+            }
             request.certificateHandler = new LocalDevelopmentCertificate(bytes);
         }
 

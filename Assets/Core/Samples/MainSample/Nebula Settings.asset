@@ -13,11 +13,11 @@ MonoBehaviour:
   m_Name: Nebula Settings
   m_EditorClassIdentifier: 
   <Endpoint>k__BackingField: https://localhost:8443
-  PublicAppKey:
-  ContentCompatibilityVersion: sample-bundles
-  Channel: 1
-  CacheSizeMiB: 1024
-  ConcurrentDownloads: 4
-  RequestTimeoutSeconds: 30
-  RetryAttempts: 3
-  Logging: 1
+  <PublicAppKey>k__BackingField:
+  <ContentCompatibilityVersion>k__BackingField: sample-bundles
+  <Channel>k__BackingField: 1
+  <CacheSizeMiB>k__BackingField: 1024
+  <ConcurrentDownloads>k__BackingField: 4
+  <RequestTimeoutSeconds>k__BackingField: 30
+  <RetryAttempts>k__BackingField: 3
+  <Logging>k__BackingField: 1

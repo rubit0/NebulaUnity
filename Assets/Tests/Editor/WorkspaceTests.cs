@@ -31,7 +31,11 @@ namespace Nebula.Tests
                 row.Address = "invalid address";
                 Assert.IsNull(NebulaWorkspace.UsageExample(row));
             }
-            finally { Object.DestroyImmediate(prefab); Object.DestroyImmediate(data); }
+            finally
+            {
+                Object.DestroyImmediate(prefab);
+                Object.DestroyImmediate(data);
+            }
         }
 
         [Test]
@@ -54,13 +58,11 @@ namespace Nebula.Tests
                 search.value = "";
                 Assert.AreEqual("gallery/first", root.Q<TextField>("address").value);
             }
-            finally { window.Close(); Object.DestroyImmediate(publication); }
-        }
-
-        private sealed class RejectExample : PublicationExtension
-        {
-            public override string Validate(NebulaPublication.Item item) =>
-                item.Kind == "Example" ? "Choose a production kind." : null;
+            finally
+            {
+                window.Close();
+                Object.DestroyImmediate(publication);
+            }
         }
 
         [Test]
@@ -109,13 +111,15 @@ namespace Nebula.Tests
         {
             var user = new IdentityView
             {
-                Kind = "User", Permissions = new[] { "publish", "promoteDev" }, ContainerIds = new[] { "gallery" }
+                Kind = "User",
+                Permissions = new[] { "publish", "promoteDev" },
+                ContainerIds = new[] { "gallery" }
             };
-            Assert.That(NebulaWorkspace.Allowed(user, "publish", "gallery"));
-            Assert.That(NebulaWorkspace.Allowed(user, "promoteDev", "gallery"));
-            Assert.That(NebulaWorkspace.Allowed(user, "promoteDev", "private"), Is.False);
-            Assert.That(NebulaWorkspace.Allowed(user, "promoteProduction", "gallery"), Is.False);
-            Assert.That(NebulaWorkspace.Allowed(null, "publish", "gallery"), Is.False);
+            Assert.That(NebulaWorkspace.IsAllowed(user, "publish", "gallery"));
+            Assert.That(NebulaWorkspace.IsAllowed(user, "promoteDev", "gallery"));
+            Assert.That(NebulaWorkspace.IsAllowed(user, "promoteDev", "private"), Is.False);
+            Assert.That(NebulaWorkspace.IsAllowed(user, "promoteProduction", "gallery"), Is.False);
+            Assert.That(NebulaWorkspace.IsAllowed(null, "publish", "gallery"), Is.False);
             var old = new[] { new ContentEntry { Address = "a", Entry = "one" }, new ContentEntry { Address = "b", Entry = "two" } };
             var next = new[] { new ContentEntry { Address = "a", Entry = "one", Kind = "new" }, new ContentEntry { Address = "c", Entry = "three" } };
             Assert.That(NebulaWorkspace.Changes(old, next), Is.EqualTo("1 added, 1 edited, 1 removed"));
@@ -126,11 +130,19 @@ namespace Nebula.Tests
         {
             var entries = Enumerable.Range(0, 100).Select(i => new ContentEntry
             {
-                Address = "a" + i, Entry = "e" + i, Meta = { ["title"] = new string('界', 1024) }
+                Address = "a" + i,
+                Entry = "e" + i,
+                Meta = { ["title"] = new string('界', 1024) }
             }).ToArray();
             Assert.Throws<InvalidDataException>(() => NebulaPublisher.CheckSize(entries, new { entries }));
             Assert.Throws<InvalidDataException>(() =>
                 NebulaPublisher.CheckSize(Array.Empty<ContentEntry>(), new { notes = new string('界', 720000) }));
         }
+    }
+
+    internal sealed class RejectExample : PublicationExtension
+    {
+        public override string Validate(NebulaPublication.Item item) =>
+            item.Kind == "Example" ? "Choose a production kind." : null;
     }
 }

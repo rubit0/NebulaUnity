@@ -22,9 +22,9 @@ namespace Nebula.Tests
             }").ToObject<IdentityView>();
             identity.Kind = kind;
             identity.SubjectId = subject;
-            Assert.IsTrue(NebulaWorkspace.Allowed(identity, "publish", "future"));
-            Assert.IsTrue(NebulaWorkspace.Allowed(identity, "promoteDev", "future"));
-            Assert.IsFalse(NebulaWorkspace.Allowed(identity, "promoteProduction", "future"));
+            Assert.IsTrue(NebulaWorkspace.IsAllowed(identity, "publish", "future"));
+            Assert.IsTrue(NebulaWorkspace.IsAllowed(identity, "promoteDev", "future"));
+            Assert.IsFalse(NebulaWorkspace.IsAllowed(identity, "promoteProduction", "future"));
             identity.AllContainers = false;
             Assert.IsFalse(identity.CanPublishTo("future"));
             identity.ContainerIds = new[] { "other" };

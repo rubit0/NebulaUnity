@@ -13,7 +13,7 @@ namespace Nebula.Tests
     public sealed class PlayerIdentityTests
     {
         private const string Endpoint = "https://example.invalid/nebula/api";
-        private static readonly byte[] Secret = Enumerable.Range(1,32).Select(x => (byte)x).ToArray();
+        private static readonly byte[] Secret = Enumerable.Range(1, 32).Select(x => (byte)x).ToArray();
         private string root, bearer;
         private int calls, probes;
 
@@ -28,25 +28,11 @@ namespace Nebula.Tests
         [TearDown]
         public void Cleanup()
         {
-            if (Directory.Exists(root)) Directory.Delete(root, true);
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
         }
-
-        private PlayerIdentity Identity(string account = "owner", string url = Endpoint, byte[] secret = null) =>
-            new PlayerIdentity(url, account, secret ?? Secret, ct =>
-            {
-                calls++;
-                return Task.FromResult(bearer);
-            }, (token, ct) =>
-            {
-                probes++;
-                using var sha = SHA256.Create();
-                var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(token == "other" ? "viewer" : "owner"));
-                return Task.FromResult(new IdentityView
-                {
-                    Kind = token == "wrong-kind" ? "User" : "Player",
-                    SubjectId = "external:" + BitConverter.ToString(hash).Replace("-", "")
-                });
-            });
 
         [Test]
         public async Task VerifiedBindingSurvivesRestartWithoutTokenAndRejectsTampering()
@@ -56,8 +42,10 @@ namespace Nebula.Tests
             Assert.AreEqual(subject, await Identity().BootstrapAsync(root, default));
             Assert.AreEqual(1, calls);
             foreach (var other in new[] { Identity("viewer"), Identity(url: Endpoint + "/other"), Identity(secret: new byte[32]) })
+            {
                 Assert.ThrowsAsync<InvalidOperationException>(() => other.BootstrapAsync(root, default));
-            var path = Directory.GetFiles(Path.Combine(root,"players")).Single();
+            }
+            var path = Directory.GetFiles(Path.Combine(root, "players")).Single();
             File.WriteAllBytes(path, new byte[32]);
             Assert.ThrowsAsync<InvalidOperationException>(() => Identity().BootstrapAsync(root, default));
         }
@@ -97,5 +85,22 @@ namespace Nebula.Tests
             Assert.IsFalse(TransferPolicy.SafeRequest("POST", "/ugc"));
             Assert.IsFalse(TransferPolicy.SafeRequest("POST", "/ugc/123/share"));
         }
+
+        private PlayerIdentity Identity(string account = "owner", string url = Endpoint, byte[] secret = null) =>
+            new PlayerIdentity(url, account, secret ?? Secret, ct =>
+            {
+                calls++;
+                return Task.FromResult(bearer);
+            }, (token, ct) =>
+            {
+                probes++;
+                using var sha = SHA256.Create();
+                var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(token == "other" ? "viewer" : "owner"));
+                return Task.FromResult(new IdentityView
+                {
+                    Kind = token == "wrong-kind" ? "User" : "Player",
+                    SubjectId = "external:" + BitConverter.ToString(hash).Replace("-", "")
+                });
+            });
     }
 }

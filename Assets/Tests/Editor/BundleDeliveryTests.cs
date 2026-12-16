@@ -19,8 +19,9 @@ namespace Nebula.Tests
 {
     public sealed class BundleDeliveryTests
     {
+        internal static string Root => Path.GetFullPath("Library/Nebula/" + SessionState.GetString(State, ""));
+
         private const string State = "Nebula.Tests.BundleDelivery";
-        private static string Root => Path.GetFullPath("Library/Nebula/" + SessionState.GetString(State, ""));
 
         [UnitySetUp]
         public IEnumerator Prepare()
@@ -30,8 +31,14 @@ namespace Nebula.Tests
                 var id = "test" + Guid.NewGuid().ToString("N");
                 SessionState.SetString(State, id);
                 AssetDatabase.CreateFolder("Assets", id);
-                try { Build("Assets/" + id); }
-                finally { AssetDatabase.DeleteAsset("Assets/" + id); }
+                try
+                {
+                    Build("Assets/" + id);
+                }
+                finally
+                {
+                    AssetDatabase.DeleteAsset("Assets/" + id);
+                }
             }
             yield return new EnterPlayMode();
         }
@@ -39,11 +46,28 @@ namespace Nebula.Tests
         [UnityTearDown]
         public IEnumerator Cleanup()
         {
-            if (Application.isPlaying) yield return new ExitPlayMode();
+            if (Application.isPlaying)
+            {
+                yield return new ExitPlayMode();
+            }
             var id = SessionState.GetString(State, "");
             if (id.StartsWith("test", StringComparison.Ordinal) && Guid.TryParseExact(id.Substring(4), "N", out _) &&
-                Directory.Exists(Root)) Directory.Delete(Root, true);
+                Directory.Exists(Root))
+            {
+                Directory.Delete(Root, true);
+            }
             SessionState.EraseString(State);
+        }
+
+        [UnityTest, Explicit("Builds shared AssetBundles and enters Play Mode.")]
+        public IEnumerator LoadSharedBundlesAndReopenOffline()
+        {
+            var task = VerifyAsync();
+            while (!task.IsCompleted)
+            {
+                yield return null;
+            }
+            task.GetAwaiter().GetResult();
         }
 
         private static void Build(string folder)
@@ -60,8 +84,14 @@ namespace Nebula.Tests
                 source.name = key;
                 source.GetComponent<MeshRenderer>().sharedMaterial = shared;
                 GameObject prefab;
-                try { prefab = PrefabUtility.SaveAsPrefabAsset(source, path); }
-                finally { Object.DestroyImmediate(source); }
+                try
+                {
+                    prefab = PrefabUtility.SaveAsPrefabAsset(source, path);
+                }
+                finally
+                {
+                    Object.DestroyImmediate(source);
+                }
                 publication.Add(prefab);
             }
             var scenePath = folder + "/Sample.unity";
@@ -89,71 +119,9 @@ namespace Nebula.Tests
             BundleBuilder.BuildAt(revised, "iOS", "test", Root + "/revised");
         }
 
-        // Exercise the real cache, registration and API with only HTTP replaced.
-        private sealed class Store : INebulaApi, IArtifactDownload
-        {
-            public string Endpoint => "https://example.invalid/api";
-            internal readonly StagedArtifact Stage;
-            internal readonly List<string> Reads = new();
-            private readonly Dictionary<string, BundleDescriptor> files;
-            private readonly Item[] items;
-            public bool Offline;
-            public Store(string suffix = "")
-            {
-                Stage = StagedArtifact.Load(Path.Combine(Root + suffix, "artifact.json"));
-                files = Stage.Files.ToDictionary(f => f.Sha256, f => new BundleDescriptor
-                {
-                    ArtifactId = Guid.NewGuid().ToString(), Sha256 = f.Sha256, ByteLength = f.ByteLength
-                });
-                var release = Guid.NewGuid().ToString();
-                items = Stage.Bindings.Select(b => new Item
-                {
-                    Name = "Shapes", ContainerId = "test", ReleaseId = release, PublicOffline = true, Version = 1,
-                    Meta = new Dictionary<string, string>(), Entries = new[] { Stage.Entries.Single(e => e.Address == b.Address) },
-                    ArtifactId = files[b.Sha256].ArtifactId, Sha256 = b.Sha256, ByteLength = files[b.Sha256].ByteLength,
-                    Dependencies = b.Dependencies.Select(d => files[d]).ToArray()
-                }).ToArray();
-            }
-
-            public NebulaClient Client() => new NebulaClient(this, "test", Channel.Production, "iOS", Root + "/cache", this);
-
-            public Task<T> SendAsync<T>(string method, string path, object body = null, string key = null,
-                string ifMatch = null, string uploadFile = null, IProgress<float> progress = null, CancellationToken ct = default)
-            {
-                if (path == "/me") return Task.FromResult((T)(object)new IdentityView { SubjectId = "test" });
-                if (Offline) throw new AssertionException("Unexpected network access");
-                if (path.StartsWith("/catalog?")) return Task.FromResult((T)(object)new Snapshot
-                {
-                    Items = items, Channel = "Production", CompatibilityId = "test", Target = "iOS", Complete = true
-                });
-                var d = files.Values.Single(f => path == "/artifacts/" + f.ArtifactId + "/download");
-                return Task.FromResult((T)(object)new DownloadGrant
-                {
-                    ArtifactId = d.ArtifactId, Sha256 = d.Sha256, ByteLength = d.ByteLength,
-                    ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(2), Url = "https://example.invalid/content"
-                });
-            }
-
-            public Task DownloadAsync(DownloadGrant grant, string path, IProgress<float> progress, CancellationToken ct)
-            {
-                Assert.IsFalse(Offline);
-                Reads.Add(grant.Sha256);
-                File.Copy(Stage.Files.Single(f => f.Sha256 == grant.Sha256).ZipPath, path);
-                return Task.CompletedTask;
-            }
-        }
-
-        [UnityTest, Explicit("Builds shared AssetBundles and enters Play Mode.")]
-        public IEnumerator LoadSharedBundlesAndReopenOffline()
-        {
-            var task = VerifyAsync();
-            while (!task.IsCompleted) yield return null;
-            task.GetAwaiter().GetResult();
-        }
-
         private static async Task VerifyAsync()
         {
-            var store = new Store();
+            var store = new BundleStore();
             var stage = store.Stage;
             var cube = stage.Bindings.Single(b => b.Address == "cube");
             var sphere = stage.Bindings.Single(b => b.Address == "sphere");
@@ -162,8 +130,14 @@ namespace Nebula.Tests
             {
                 store.Offline = pass == 1;
                 using var client = store.Client();
-                if (store.Offline) await client.InitializeAsync();
-                else await client.RefreshAsync();
+                if (store.Offline)
+                {
+                    await client.InitializeAsync();
+                }
+                else
+                {
+                    await client.RefreshAsync();
+                }
                 var expected = stage.Files.Where(f => cube.Dependencies.Contains(f.Sha256) ||
                     f.Sha256 == cube.Sha256 || f.Sha256 == sphere.Sha256).Sum(f => f.ByteLength);
                 Assert.AreEqual(store.Offline ? 0 : expected,
@@ -192,13 +166,28 @@ namespace Nebula.Tests
                 Assert.IsFalse(client.IsInstalled("cylinder"));
                 CollectionAssert.AreEqual(cube.Dependencies.Append(cube.Sha256).Append(sphere.Sha256), store.Reads);
                 await client.RetainAsync("favorites", new[] { "cube", "sphere" });
-                if (store.Offline) Assert.Zero(await client.TrimAsync(true));
+                if (store.Offline)
+                {
+                    Assert.Zero(await client.TrimAsync(true));
+                }
 
                 await using var handle = await client.AcquireAsync("cube");
-                try { await handle.LoadAsync<Texture2D>(); Assert.Fail("Unexpected type."); }
-                catch (InvalidCastException) { }
-                try { await handle.LoadAsync<GameObject>(new CancellationToken(true)); Assert.Fail("Cancelled."); }
-                catch (OperationCanceledException) { }
+                try
+                {
+                    await handle.LoadAsync<Texture2D>();
+                    Assert.Fail("Unexpected type.");
+                }
+                catch (InvalidCastException)
+                {
+                }
+                try
+                {
+                    await handle.LoadAsync<GameObject>(new CancellationToken(true));
+                    Assert.Fail("Cancelled.");
+                }
+                catch (OperationCanceledException)
+                {
+                }
                 var lease = await handle.LoadAsync<GameObject>();
                 var drain = handle.DisposeAsync();
                 Assert.IsFalse(drain.IsCompleted);
@@ -217,13 +206,31 @@ namespace Nebula.Tests
                 .Where(listener => listener.enabled).ToArray();
             try
             {
-                foreach (var listener in listeners) listener.enabled = false;
+                foreach (var listener in listeners)
+                {
+                    listener.enabled = false;
+                }
                 await SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
                 var loaded = SceneManager.GetSceneByPath(path);
-                try { Assert.IsTrue(loaded.GetRootGameObjects().Any(go => go.name == "DemoManager")); }
-                finally { await SceneManager.UnloadSceneAsync(loaded); }
+                try
+                {
+                    Assert.IsTrue(loaded.GetRootGameObjects().Any(go => go.name == "DemoManager"));
+                }
+                finally
+                {
+                    await SceneManager.UnloadSceneAsync(loaded);
+                }
             }
-            finally { foreach (var listener in listeners) if (listener) listener.enabled = true; }
+            finally
+            {
+                foreach (var listener in listeners)
+                {
+                    if (listener)
+                    {
+                        listener.enabled = true;
+                    }
+                }
+            }
             Assert.IsFalse(SceneManager.GetSceneByPath(path).isLoaded);
 
             await online.TrimAsync(true);
@@ -231,7 +238,7 @@ namespace Nebula.Tests
             Assert.IsFalse(online.IsInstalled("cylinder"));
             await using (var original = await online.LoadAsync<GameObject>("cube"))
             {
-                var revised = new Store("/revised");
+                var revised = new BundleStore("/revised");
                 using var updated = revised.Client();
                 await updated.RefreshAsync();
                 await using var replacement = await updated.LoadAsync<GameObject>("cube");
@@ -247,6 +254,87 @@ namespace Nebula.Tests
             await broken.InitializeAsync();
             Assert.IsFalse(broken.Catalog.ContainsKey("cube"));
             Assert.IsFalse(broken.Catalog.ContainsKey("sphere"));
+        }
+    }
+
+    // Exercise the real cache, registration and API with only HTTP replaced.
+    internal sealed class BundleStore : INebulaApi, IArtifactDownload
+    {
+        public string Endpoint => "https://example.invalid/api";
+        public bool Offline { get; set; }
+
+        internal readonly StagedArtifact Stage;
+        internal readonly List<string> Reads = new();
+        private readonly Dictionary<string, BundleDescriptor> files;
+        private readonly Item[] items;
+
+        public BundleStore(string suffix = "")
+        {
+            Stage = StagedArtifact.Load(Path.Combine(BundleDeliveryTests.Root + suffix, "artifact.json"));
+            files = Stage.Files.ToDictionary(f => f.Sha256, f => new BundleDescriptor
+            {
+                ArtifactId = Guid.NewGuid().ToString(),
+                Sha256 = f.Sha256,
+                ByteLength = f.ByteLength
+            });
+            var release = Guid.NewGuid().ToString();
+            items = Stage.Bindings.Select(b => new Item
+            {
+                Name = "Shapes",
+                ContainerId = "test",
+                ReleaseId = release,
+                PublicOffline = true,
+                Version = 1,
+                Meta = new Dictionary<string, string>(),
+                Entries = new[] { Stage.Entries.Single(e => e.Address == b.Address) },
+                ArtifactId = files[b.Sha256].ArtifactId,
+                Sha256 = b.Sha256,
+                ByteLength = files[b.Sha256].ByteLength,
+                Dependencies = b.Dependencies.Select(d => files[d]).ToArray()
+            }).ToArray();
+        }
+
+        public NebulaClient Client() => new NebulaClient(this, "test", Channel.Production, "iOS", BundleDeliveryTests.Root + "/cache", this);
+
+        public Task<T> SendAsync<T>(string method, string path, object body = null, string key = null,
+            string ifMatch = null, string uploadFile = null, IProgress<float> progress = null, CancellationToken ct = default)
+        {
+            if (path == "/me")
+            {
+                return Task.FromResult((T)(object)new IdentityView { SubjectId = "test" });
+            }
+            if (Offline)
+            {
+                throw new AssertionException("Unexpected network access");
+            }
+            if (path.StartsWith("/catalog?"))
+            {
+                return Task.FromResult((T)(object)new Snapshot
+                {
+                    Items = items,
+                    Channel = "Production",
+                    CompatibilityId = "test",
+                    Target = "iOS",
+                    Complete = true
+                });
+            }
+            var d = files.Values.Single(f => path == "/artifacts/" + f.ArtifactId + "/download");
+            return Task.FromResult((T)(object)new DownloadGrant
+            {
+                ArtifactId = d.ArtifactId,
+                Sha256 = d.Sha256,
+                ByteLength = d.ByteLength,
+                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(2),
+                Url = "https://example.invalid/content"
+            });
+        }
+
+        public Task DownloadAsync(DownloadGrant grant, string path, IProgress<float> progress, CancellationToken ct)
+        {
+            Assert.IsFalse(Offline);
+            Reads.Add(grant.Sha256);
+            File.Copy(Stage.Files.Single(f => f.Sha256 == grant.Sha256).ZipPath, path);
+            return Task.CompletedTask;
         }
     }
 }

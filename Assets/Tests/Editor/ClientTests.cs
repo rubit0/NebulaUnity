@@ -20,85 +20,16 @@ namespace Nebula.Tests
         [TearDown]
         public void TearDown()
         {
-            if (Directory.Exists(_root)) Directory.Delete(_root, true);
-        }
-
-        private sealed class Fixture : INebulaApi, IArtifactDownload
-        {
-            public string Endpoint => "https://example.invalid/api";
-            internal string Subject = "app:example";
-            internal byte[] Data;
-            internal bool Incomplete, Deny, Expire, Corrupt, InvalidGrant;
-            internal int Downloads, Grants;
-            internal Item Current;
-
-            internal Fixture()
+            if (Directory.Exists(_root))
             {
-                using var bytes = new MemoryStream();
-                using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, true))
-                using (var stream = zip.CreateEntry("content").Open()) stream.WriteByte(1);
-                Data = bytes.ToArray();
-                SetVersion(2);
+                Directory.Delete(_root, true);
             }
-            internal void SetVersion(int version)
-            {
-                Current = new Item
-                {
-                    Entries = new[] { new ContentEntry { Address = "chairs", Entry = "Chair" } }, Name = "Chairs", ContainerId = "chairs", ByteLength = Data.Length,
-                    Version = version, Meta = new Dictionary<string, string>(),
-                    ArtifactId = Guid.NewGuid().ToString(), ReleaseId = Guid.NewGuid().ToString(),
-                    Sha256 = ArtifactCache.Digest(Data)
-                };
-            }
-
-            public Task<T> SendAsync<T>(string method, string path, object body = null, string key = null,
-                string ifMatch = null, string uploadFile = null, IProgress<float> progress = null, CancellationToken ct = default)
-            {
-                if (Deny) throw new NebulaException(403, "forbidden", "Access revoked");
-                if (path == "/me") return Result<T>(new IdentityView { SubjectId = Subject });
-                const string filters = "?channel=Production&target=Android&compatibilityId=player-7";
-                if (path == "/catalog" + filters) return Result<T>(new Snapshot
-                {
-                    Target = "Android", Channel = "Production", CompatibilityId = "player-7", Complete = !Incomplete,
-                    Items = Current == null ? Array.Empty<Item>() : new[] { Current }
-                });
-                if (path == "/catalog/chairs" + filters) return Result<T>(new Snapshot { Items = new[] { Current } });
-                Assert.That(method, Is.EqualTo("POST"));
-                Assert.That(path, Is.EqualTo("/artifacts/" + Current.ArtifactId + "/download"));
-                Grants++;
-                return Result<T>(new DownloadGrant
-                {
-                    ArtifactId = Current.ArtifactId, Sha256 = Current.Sha256, ByteLength = Current.ByteLength,
-                    ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(2),
-                    Url = InvalidGrant ? "http://example.invalid" : "https://example.invalid?temporary"
-                });
-            }
-
-            private static Task<T> Result<T>(object value) => Task.FromResult((T)value);
-
-            public Task DownloadAsync(DownloadGrant grant, string path, IProgress<float> progress, CancellationToken ct)
-            {
-                Downloads++;
-                if (Expire) { Expire = false; throw new StorageExpiredException(); }
-                File.WriteAllBytes(path, Corrupt ? new byte[Data.Length] : Data);
-                return Task.CompletedTask;
-            }
-        }
-
-        private NebulaClient Client(Fixture fixture) =>
-            new NebulaClient(fixture, "player-7", Channel.Production, "Android", _root, fixture);
-
-        private static async Task Expect<T>(Func<Task> run) where T : Exception
-        {
-            try { await run(); }
-            catch (T) { return; }
-            Assert.Fail("Expected " + typeof(T).Name);
         }
 
         [Test]
         public async Task CachedContentRequiresCurrentAuthorizationAndHonorsRollback()
         {
-            var f = new Fixture { Expire = true };
+            var f = new ClientFixture { Expire = true };
             using var client = Client(f);
             var entry = (await client.RefreshAsync())["chairs"];
             var results = await Task.WhenAll(entry.InstallAsync(), entry.InstallAsync());
@@ -129,7 +60,7 @@ namespace Nebula.Tests
         [Test]
         public async Task RejectsUnsafeGrantsAndCorruptionBeforeCommit()
         {
-            var f = new Fixture { InvalidGrant = true };
+            var f = new ClientFixture { InvalidGrant = true };
             using var client = Client(f);
             var entry = (await client.GetContainerAsync("chairs"))["chairs"];
             await Expect<InvalidDataException>(() => entry.InstallAsync());
@@ -159,10 +90,16 @@ namespace Nebula.Tests
             using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, true))
             {
                 var entry = zip.CreateEntry(name);
-                if (name == "case") zip.CreateEntry("CASE");
-                if (name == "link") entry.ExternalAttributes = unchecked((int)0xA0000000);
+                if (name == "case")
+                {
+                    zip.CreateEntry("CASE");
+                }
+                if (name == "link")
+                {
+                    entry.ExternalAttributes = unchecked((int)0xA0000000);
+                }
             }
-            var f = new Fixture { Data = bytes.ToArray() };
+            var f = new ClientFixture { Data = bytes.ToArray() };
             f.SetVersion(1);
             var cache = new ArtifactCache(_root);
             await Expect<InvalidDataException>(() => cache.InstallAsync(f.Current,
@@ -183,5 +120,112 @@ namespace Nebula.Tests
             Assert.Throws<ArgumentException>(() => NebulaApi.NormalizeEndpoint("https://example.invalid/api/v1/"));
             Assert.AreEqual("https://example.invalid/api", new NebulaApi("https://example.invalid/api/", "key").Endpoint);
         }
+
+        private NebulaClient Client(ClientFixture fixture) =>
+            new NebulaClient(fixture, "player-7", Channel.Production, "Android", _root, fixture);
+
+        private static async Task Expect<T>(Func<Task> run) where T : Exception
+        {
+            try
+            {
+                await run();
+            }
+            catch (T)
+            {
+                return;
+            }
+            Assert.Fail("Expected " + typeof(T).Name);
+        }
+    }
+
+    internal sealed class ClientFixture : INebulaApi, IArtifactDownload
+    {
+        public string Endpoint => "https://example.invalid/api";
+
+        internal string Subject = "app:example";
+        internal byte[] Data;
+        internal bool Incomplete, Deny, Expire, Corrupt, InvalidGrant;
+        internal int Downloads, Grants;
+        internal Item Current;
+
+        internal ClientFixture()
+        {
+            using var bytes = new MemoryStream();
+            using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, true))
+            using (var stream = zip.CreateEntry("content").Open())
+                stream.WriteByte(1);
+            Data = bytes.ToArray();
+            SetVersion(2);
+        }
+
+        public Task<T> SendAsync<T>(string method, string path, object body = null, string key = null,
+            string ifMatch = null, string uploadFile = null, IProgress<float> progress = null, CancellationToken ct = default)
+        {
+            if (Deny)
+            {
+                throw new NebulaException(403, "forbidden", "Access revoked");
+            }
+            if (path == "/me")
+            {
+                return Result<T>(new IdentityView { SubjectId = Subject });
+            }
+            const string filters = "?channel=Production&target=Android&compatibilityId=player-7";
+            if (path == "/catalog" + filters)
+            {
+                return Result<T>(new Snapshot
+                {
+                    Target = "Android",
+                    Channel = "Production",
+                    CompatibilityId = "player-7",
+                    Complete = !Incomplete,
+                    Items = Current == null ? Array.Empty<Item>() : new[] { Current }
+                });
+            }
+            if (path == "/catalog/chairs" + filters)
+            {
+                return Result<T>(new Snapshot { Items = new[] { Current } });
+            }
+            Assert.That(method, Is.EqualTo("POST"));
+            Assert.That(path, Is.EqualTo("/artifacts/" + Current.ArtifactId + "/download"));
+            Grants++;
+            return Result<T>(new DownloadGrant
+            {
+                ArtifactId = Current.ArtifactId,
+                Sha256 = Current.Sha256,
+                ByteLength = Current.ByteLength,
+                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(2),
+                Url = InvalidGrant ? "http://example.invalid" : "https://example.invalid?temporary"
+            });
+        }
+
+        public Task DownloadAsync(DownloadGrant grant, string path, IProgress<float> progress, CancellationToken ct)
+        {
+            Downloads++;
+            if (Expire)
+            {
+                Expire = false;
+                throw new StorageExpiredException();
+            }
+            File.WriteAllBytes(path, Corrupt ? new byte[Data.Length] : Data);
+            return Task.CompletedTask;
+        }
+
+        internal void SetVersion(int version)
+        {
+            Current = new Item
+            {
+                Entries = new[] { new ContentEntry { Address = "chairs", Entry = "Chair" } },
+                Name = "Chairs",
+                ContainerId = "chairs",
+                ByteLength = Data.Length,
+                Version = version,
+                Meta = new Dictionary<string, string>(),
+                ArtifactId = Guid.NewGuid().ToString(),
+                ReleaseId = Guid.NewGuid().ToString(),
+                Sha256 = ArtifactCache.Digest(Data)
+            };
+        }
+
+        private static Task<T> Result<T>(object value) => Task.FromResult((T)value);
     }
 }

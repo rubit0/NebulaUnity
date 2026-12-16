@@ -14,38 +14,75 @@ using UnityEngine.Scripting;
 
 namespace Nebula.Editor
 {
+    /// <summary>Maps a target and address to an ordered set of bundle digests.</summary>
     [Preserve]
     public sealed class BundleBinding
     {
-        public string Target, Address, Sha256;
-        public string[] Dependencies;
+        /// <summary>Unity build target identifier used by the deployment.</summary>
+        public string Target { get; set; }
+        /// <summary>Stable address used to resolve this item across releases.</summary>
+        public string Address { get; set; }
+        /// <summary>SHA-256 digest of the transferred bytes.</summary>
+        public string Sha256 { get; set; }
+        /// <summary>Dependency digests in load order, excluding the root bundle.</summary>
+        public string[] Dependencies { get; set; }
     }
 
+    /// <summary>One verified ZIP ready for upload or reuse.</summary>
     [Preserve]
     public sealed class StagedFile
     {
-        public string Sha256;
-        public long ByteLength;
+        /// <summary>SHA-256 digest of the transferred bytes.</summary>
+        public string Sha256 { get; set; }
+        /// <summary>Length of the transferred payload in bytes.</summary>
+        public long ByteLength { get; set; }
+
+        /// <summary>Absolute path to the ZIP beside the staged descriptor.</summary>
         [JsonIgnore] public string ZipPath { get; internal set; }
+
+        /// <summary>Unity build target identifier used by the deployment.</summary>
         [JsonIgnore] public string Target { get; internal set; }
+
+        /// <summary>Player compatibility identifier used when building this target.</summary>
         [JsonIgnore] public string CompatibilityId { get; internal set; }
     }
 
+    /// <summary>All files and address bindings staged for a single target.</summary>
     [Preserve]
     public sealed class StagedArtifact
     {
+        /// <summary>Container that controls access and release promotion for this item.</summary>
         [JsonProperty] public string ContainerId { get; private set; }
+
+        /// <summary>Unity build target identifier used by the deployment.</summary>
         [JsonProperty] public string Target { get; private set; }
+
+        /// <summary>Player compatibility identifier used when building this target.</summary>
         [JsonProperty] public string CompatibilityId { get; private set; }
+
+        /// <summary>Distinct ZIP files required by this target.</summary>
         [JsonProperty] public StagedFile[] Files { get; private set; }
+
+        /// <summary>Root and dependency assignments for each address.</summary>
         [JsonProperty] public BundleBinding[] Bindings { get; private set; }
+
+        /// <summary>Published entries shared across the release's targets.</summary>
         [JsonProperty] public ContentEntry[] Entries { get; private set; }
+
+        /// <summary>Digest of authoring inputs used to detect stale staging.</summary>
         [JsonProperty] public string SourceFingerprint { get; private set; }
+
+        /// <summary>Absolute path to the staged artifact descriptor.</summary>
         [JsonIgnore] public string DescriptorPath { get; private set; }
+
+        /// <summary>Combined size of all distinct staged ZIPs in bytes.</summary>
         [JsonIgnore] public long ByteLength => Files.Sum(f => f.ByteLength);
 
-        private StagedArtifact() { }
+        private StagedArtifact()
+        {
+        }
 
+        /// <summary>Reads a staged descriptor and resolves its adjacent ZIP paths.</summary>
         public static StagedArtifact Load(string descriptorPath)
         {
             var item = JsonConvert.DeserializeObject<StagedArtifact>(File.ReadAllText(descriptorPath))
@@ -62,8 +99,11 @@ namespace Nebula.Editor
             Directory.CreateDirectory(destination);
             var item = new StagedArtifact
             {
-                ContainerId = containerId, Target = target, CompatibilityId = compatibilityId,
-                Entries = entries, SourceFingerprint = fingerprint,
+                ContainerId = containerId,
+                Target = target,
+                CompatibilityId = compatibilityId,
+                Entries = entries,
+                SourceFingerprint = fingerprint,
                 DescriptorPath = Path.GetFullPath(Path.Combine(destination, "artifact.json"))
             };
             item.CheckProfile();
@@ -71,7 +111,10 @@ namespace Nebula.Editor
             var files = new Dictionary<string, StagedFile>();
             string Pack(string path)
             {
-                if (hashes.TryGetValue(path, out var existing)) return existing;
+                if (hashes.TryGetValue(path, out var existing))
+                {
+                    return existing;
+                }
                 var temp = Path.Combine(destination, Guid.NewGuid().ToString("N") + ".tmp");
                 try
                 {
@@ -85,15 +128,22 @@ namespace Nebula.Editor
                     }
                     var digest = Hash(temp, default);
                     if (files.TryAdd(digest, new StagedFile { Sha256 = digest, ByteLength = new FileInfo(temp).Length }))
+                    {
                         File.Move(temp, Path.Combine(destination, digest + ".zip"));
+                    }
                     return hashes[path] = digest;
                 }
-                finally { File.Delete(temp); }
+                finally
+                {
+                    File.Delete(temp);
+                }
             }
 
             item.Bindings = entries.Select(e => new BundleBinding
             {
-                Target = target, Address = e.Address, Sha256 = Pack(roots[e.Address]),
+                Target = target,
+                Address = e.Address,
+                Sha256 = Pack(roots[e.Address]),
                 Dependencies = dependencies(roots[e.Address]).Select(Pack).Distinct().ToArray()
             }).ToArray();
             item.Files = files.Values.OrderBy(f => f.Sha256, StringComparer.Ordinal).ToArray();
@@ -106,13 +156,29 @@ namespace Nebula.Editor
         internal static void CheckContainer(string id)
         {
             if (!Regex.IsMatch(id ?? "", @"\A[A-Za-z0-9_-]{1,128}\z"))
+            {
                 throw new ArgumentException("Invalid Nebula container ID.");
+            }
         }
 
         internal static void CheckCompatibility(string id)
         {
             if (!Regex.IsMatch(id ?? "", @"\A[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}\z"))
+            {
                 throw new ArgumentException("Specify the compatibility ID of the intended player build.");
+            }
+        }
+
+        internal void Verify(CancellationToken ct)
+        {
+            Validate();
+            foreach (var file in Files)
+            {
+                if (new FileInfo(file.ZipPath).Length != file.ByteLength || Hash(file.ZipPath, ct) != file.Sha256)
+                {
+                    throw new InvalidDataException($"Staged ZIP changed for {Target}. Rebuild before publishing.");
+                }
+            }
         }
 
         private void CheckProfile()
@@ -121,25 +187,36 @@ namespace Nebula.Editor
             if (Entries.Length == 0 || Entries.Length > 512 || Entries.Any(e => e == null) ||
                 Entries.Select(e => e.Address).Distinct().Count() != Entries.Length ||
                 Entries.Select(e => e.Entry).Distinct().Count() != Entries.Length)
+            {
                 throw new InvalidDataException("A publication must have at most 512 distinct addresses and keys.");
-            foreach (var entry in Entries) entry.Validate();
+            }
+            foreach (var entry in Entries)
+            {
+                entry.Validate();
+            }
             CheckContainer(ContainerId);
             CheckCompatibility(CompatibilityId);
             if (Target != "Android" && Target != "iOS" && Target != "WebGL" && Target != "VisionOS")
+            {
                 throw new ArgumentException($"Unsupported Nebula target '{Target}'.");
+            }
         }
 
         private void Validate()
         {
             CheckProfile();
             if (Files == null || Bindings?.Length != Entries.Length)
+            {
                 throw new InvalidDataException("Rebuild this target as AssetBundles.");
+            }
             var hashes = new HashSet<string>();
             foreach (var file in Files)
             {
                 if (file == null || file.ByteLength <= 0 || file.ByteLength > 2L * 1024 * 1024 * 1024 ||
                     !Regex.IsMatch(file.Sha256 ?? "", @"\A[a-f0-9]{64}\z") || !hashes.Add(file.Sha256))
+                {
                     throw new InvalidDataException("Invalid or repeated staged bundle.");
+                }
                 file.Target = Target;
                 file.CompatibilityId = CompatibilityId;
                 file.ZipPath = Path.Combine(Path.GetDirectoryName(DescriptorPath), file.Sha256 + ".zip");
@@ -150,19 +227,16 @@ namespace Nebula.Editor
             {
                 if (b?.Target != Target || !addresses.Remove(b.Address) || b.Dependencies == null ||
                     b.Dependencies.Append(b.Sha256).Distinct().Count() != b.Dependencies.Length + 1)
+                {
                     throw new InvalidDataException("Invalid address binding.");
+                }
                 used.Add(b.Sha256);
                 used.UnionWith(b.Dependencies);
             }
-            if (!used.SetEquals(hashes)) throw new InvalidDataException("Missing or unused staged bundle.");
-        }
-
-        internal void Verify(CancellationToken ct)
-        {
-            Validate();
-            foreach (var file in Files)
-                if (new FileInfo(file.ZipPath).Length != file.ByteLength || Hash(file.ZipPath, ct) != file.Sha256)
-                    throw new InvalidDataException($"Staged ZIP changed for {Target}. Rebuild before publishing.");
+            if (!used.SetEquals(hashes))
+            {
+                throw new InvalidDataException("Missing or unused staged bundle.");
+            }
         }
 
         private static string Hash(string path, CancellationToken ct)
@@ -194,7 +268,9 @@ namespace Nebula.Editor
                 var index = Array.IndexOf(args, name);
                 if (index < 0 || index + 1 >= args.Length || string.IsNullOrWhiteSpace(args[index + 1]) ||
                     args[index + 1].StartsWith("-", StringComparison.Ordinal))
+                {
                     throw new ArgumentException($"Missing {name} argument.");
+                }
                 return args[index + 1];
             }
 
@@ -206,11 +282,17 @@ namespace Nebula.Editor
             Debug.Log("NEBULA_ARTIFACT=" + artifact.DescriptorPath);
         }
 
+        /// <summary>Builds and stages a publication for the active Unity target.</summary>
         public static StagedArtifact Build(NebulaPublication publication, BuildTarget target, string compatibilityId)
         {
-            if (!publication) throw new ArgumentNullException(nameof(publication));
+            if (!publication)
+            {
+                throw new ArgumentNullException(nameof(publication));
+            }
             if (target != EditorUserBuildSettings.activeBuildTarget)
+            {
                 throw new InvalidOperationException($"Activate the {target} build profile before building content.");
+            }
             StagedArtifact.CheckCompatibility(compatibilityId);
             var wire = target switch
             {
@@ -221,7 +303,10 @@ namespace Nebula.Editor
                 _ => throw new ArgumentException($"Unsupported Nebula target {target}.")
             };
             var errors = publication.Validate();
-            if (errors.Count != 0) throw new InvalidDataException(errors[0].Message);
+            if (errors.Count != 0)
+            {
+                throw new InvalidDataException(errors[0].Message);
+            }
             var job = Path.Combine("Library", "Nebula", "Builds", Guid.NewGuid().ToString("N"));
             return BuildAt(publication, wire, compatibilityId, job);
         }
@@ -253,20 +338,34 @@ namespace Nebula.Editor
                     sources.Add(path);
                     sceneBundle = Name("scene/" + path + "/" + AssetDatabase.GetAssetDependencyHash(path));
                     if (builds.All(b => b.assetBundleName != sceneBundle))
+                    {
                         builds.Add(new AssetBundleBuild { assetBundleName = sceneBundle, assetNames = new[] { path } });
+                    }
                 }
                 var name = Name("item/" + item.Address + "/" + NebulaPublication.DependencyFingerprint(item.Source));
                 roots.Add(item.Address, Path.Combine(output, name));
-                builds.Add(new AssetBundleBuild { assetBundleName = name, assetNames = new[] { pair.Key },
-                    addressableNames = new[] { "root" } });
-                if (sceneBundle != null) scenes[name] = sceneBundle;
+                builds.Add(new AssetBundleBuild
+                {
+                    assetBundleName = name,
+                    assetNames = new[] { pair.Key },
+                    addressableNames = new[] { "root" }
+                });
+                if (sceneBundle != null)
+                {
+                    scenes[name] = sceneBundle;
+                }
                 foreach (var path in AssetDatabase.GetDependencies(sources.ToArray(), true))
                 {
                     if (paths.ContainsKey(path) || !path.StartsWith("Assets/", StringComparison.Ordinal) ||
                         path.Contains("/Editor/") || path.EndsWith(".unity") || path.EndsWith(".cs") ||
-                        path.EndsWith(".dll") || path.EndsWith(".asmdef") || AssetDatabase.IsValidFolder(path)) continue;
+                        path.EndsWith(".dll") || path.EndsWith(".asmdef") || AssetDatabase.IsValidFolder(path))
+                    {
+                        continue;
+                    }
                     if (!owners.TryGetValue(path, out var set))
+                    {
                         owners[path] = set = new SortedSet<string>(StringComparer.Ordinal);
+                    }
                     set.Add(item.Address);
                 }
             }
@@ -275,8 +374,11 @@ namespace Nebula.Editor
             {
                 var assets = group.Select(p => p.Key).OrderBy(p => p, StringComparer.Ordinal).ToArray();
                 var revision = string.Join("/", assets.Select(p => AssetDatabase.GetAssetDependencyHash(p).ToString()));
-                builds.Add(new AssetBundleBuild { assetBundleName = Name("shared/" + group.Key + "/" + revision),
-                    assetNames = assets });
+                builds.Add(new AssetBundleBuild
+                {
+                    assetBundleName = Name("shared/" + group.Key + "/" + revision),
+                    assetNames = assets
+                });
             }
 
             var types = publication.Items.ToDictionary(i => roots[i.Address], i => i.Source.GetType());
@@ -286,7 +388,10 @@ namespace Nebula.Editor
             var manifest = BuildPipeline.BuildAssetBundles(output, builds.ToArray(),
                 BuildAssetBundleOptions.ChunkBasedCompression | BuildAssetBundleOptions.StrictMode,
                 EditorUserBuildSettings.activeBuildTarget);
-            if (!manifest) throw new InvalidDataException("AssetBundle build failed. Check the Unity Console.");
+            if (!manifest)
+            {
+                throw new InvalidDataException("AssetBundle build failed. Check the Unity Console.");
+            }
             string[] Dependencies(string root)
             {
                 var result = new List<string>();
@@ -294,10 +399,22 @@ namespace Nebula.Editor
                 void Visit(string name)
                 {
                     var path = Path.Combine(output, name);
-                    if (result.Contains(path)) return;
-                    if (!visiting.Add(name)) throw new InvalidDataException("Circular bundle reference: " + name);
-                    foreach (var dep in manifest.GetDirectDependencies(name).OrderBy(d => d, StringComparer.Ordinal)) Visit(dep);
-                    if (scenes.TryGetValue(name, out var scene)) Visit(scene);
+                    if (result.Contains(path))
+                    {
+                        return;
+                    }
+                    if (!visiting.Add(name))
+                    {
+                        throw new InvalidDataException("Circular bundle reference: " + name);
+                    }
+                    foreach (var dep in manifest.GetDirectDependencies(name).OrderBy(d => d, StringComparer.Ordinal))
+                    {
+                        Visit(dep);
+                    }
+                    if (scenes.TryGetValue(name, out var scene))
+                    {
+                        Visit(scene);
+                    }
                     visiting.Remove(name);
                     result.Add(path);
                 }
@@ -329,18 +446,29 @@ namespace Nebula.Editor
                 {
                     foreach (var path in plan.Value)
                     {
-                        if (mounted.ContainsKey(path)) continue;
+                        if (mounted.ContainsKey(path))
+                        {
+                            continue;
+                        }
                         var bundle = AssetBundle.LoadFromFile(path);
-                        if (!bundle) throw new InvalidDataException($"Cannot open built bundle {path}.");
+                        if (!bundle)
+                        {
+                            throw new InvalidDataException($"Cannot open built bundle {path}.");
+                        }
                         mounted.Add(path, bundle);
                     }
                     var expected = types[plan.Key];
                     var asset = mounted[plan.Key].LoadAsset("root", expected);
                     if (!asset || !expected.IsInstanceOfType(asset))
+                    {
                         throw new InvalidDataException($"Expected {expected.Name} at root of {plan.Key}.");
+                    }
                     foreach (var path in plan.Value.Reverse())
                     {
-                        if (--remaining[path] != 0) continue;
+                        if (--remaining[path] != 0)
+                        {
+                            continue;
+                        }
                         mounted[path].Unload(true);
                         mounted.Remove(path);
                     }
@@ -348,7 +476,10 @@ namespace Nebula.Editor
             }
             finally
             {
-                foreach (var bundle in mounted.Values.Reverse()) bundle.Unload(true);
+                foreach (var bundle in mounted.Values.Reverse())
+                {
+                    bundle.Unload(true);
+                }
             }
         }
     }

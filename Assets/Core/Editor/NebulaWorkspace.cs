@@ -13,77 +13,55 @@ using Object = UnityEngine.Object;
 
 namespace Nebula.Editor
 {
+    /// <summary>Editor window for authoring, staging and publishing content.</summary>
     public sealed partial class NebulaWorkspace : EditorWindow
     {
+        private NebulaPublication.Item Current => publication && selected >= 0 && selected < publication.Items.Count
+            ? publication.Items[selected] : null;
+        private string PublishingUrl => NebulaProjectSettings.instance.EndpointFor(project);
+        internal string SignedInAs => signedEndpoint == PublishingUrl ? identity?.SubjectId : null;
+        internal bool IsBusy => pending != null;
+
         private const string LayoutGuid = "bbb2c875f25f840e5895ae3be1f74db1";
+
         [SerializeField] private NebulaPublication publication;
+
         [SerializeField] private NebulaSettings project;
+
         [NonSerialized] private NebulaApi api;
+
         [NonSerialized] private IdentityView identity;
+
         [NonSerialized] private CancellationTokenSource pending;
         private readonly List<int> visible = new List<int>();
         private ListView list;
         private int selected = -1;
-        private bool review;
-        private NebulaPublication.Item Current => publication && selected >= 0 && selected < publication.Items.Count
-            ? publication.Items[selected] : null;
-        private T Q<T>(string id) where T : VisualElement => rootVisualElement.Q<T>(id);
-        private void ShowElement(string id, bool show) =>
-            Q<VisualElement>(id).style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
-        private void Enable(string id, bool enabled) => Q<VisualElement>(id).SetEnabled(enabled);
+        private bool isReview;
 
-        private string PublishingUrl => NebulaProjectSettings.instance.EndpointFor(project);
-        internal string SignedInAs => signedEndpoint == PublishingUrl ? identity?.SubjectId : null;
-        internal bool Busy => pending != null;
-
-        internal void ApplyDefaults(NebulaSettings settings)
-        {
-            if (Busy || Q<ObjectField>("project") == null) return;
-            if (settings) project = settings;
-            Q<ObjectField>("project").SetValueWithoutNotify(project);
-            LoadStaging();
-            UpdateState();
-        }
-
-        internal static void ToggleAccount()
-        {
-            Open();
-            var window = GetWindow<NebulaWorkspace>();
-            if (window.Busy) return;
-            window.ApplyDefaults(NebulaProjectSettings.instance.Default);
-            if (window.api == null) window.Run(window.Login);
-            else { window.Logout(); window.UpdateState(); }
-        }
-
-        [MenuItem("Nebula/Content Workspace")]
-        public static void Open()
-        {
-            var window = GetWindow<NebulaWorkspace>();
-            window.titleContent = new GUIContent("Nebula Content");
-            window.minSize = new Vector2(840, 540);
-            window.Show();
-            if (window.pending == null && Selection.activeObject is NebulaPublication asset && window.list != null)
-            {
-                window.SetPublication(asset);
-                window.SetTab(false);
-            }
-        }
-
+        /// <summary>Builds the workspace visual tree when Unity creates or reloads the window.</summary>
         public void CreateGUI()
         {
             rootVisualElement.Clear();
             var layout = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(AssetDatabase.GUIDToAssetPath(LayoutGuid));
-            if (!layout) throw new InvalidOperationException("Reimport the Nebula workspace UXML.");
+            if (!layout)
+            {
+                throw new InvalidOperationException("Reimport the Nebula workspace UXML.");
+            }
             layout.CloneTree(rootVisualElement);
             var projectField = Q<ObjectField>("project");
             projectField.objectType = typeof(NebulaSettings);
             projectField.allowSceneObjects = false;
-            if (!project) project = NebulaProjectSettings.instance.Default;
+            if (!project)
+            {
+                project = NebulaProjectSettings.instance.Default;
+            }
             if (!project)
             {
                 var settings = AssetDatabase.FindAssets("t:NebulaSettings", new[] { "Assets" });
                 if (settings.Length == 1)
+                {
                     project = AssetDatabase.LoadAssetAtPath<NebulaSettings>(AssetDatabase.GUIDToAssetPath(settings[0]));
+                }
             }
             projectField.SetValueWithoutNotify(project);
             projectField.RegisterValueChangedCallback(e =>
@@ -95,8 +73,15 @@ namespace Nebula.Editor
             });
             Q<Button>("account").clicked += () =>
             {
-                if (api == null) Run(Login);
-                else { Logout(); UpdateState(); }
+                if (api == null)
+                {
+                    Run(Login);
+                }
+                else
+                {
+                    Logout();
+                    UpdateState();
+                }
             };
             Q<Button>("cancel").clicked += () => pending?.Cancel();
             var publicationField = Q<ObjectField>("publication");
@@ -106,8 +91,15 @@ namespace Nebula.Editor
             Q<Button>("create").clicked += () =>
             {
                 var path = EditorUtility.SaveFilePanelInProject("New publication", "Publication", "asset", "Save the publication under Assets.");
-                if (string.IsNullOrEmpty(path)) return;
-                if (AssetDatabase.LoadMainAssetAtPath(path)) { Status("Choose a new asset path.", true); return; }
+                if (string.IsNullOrEmpty(path))
+                {
+                    return;
+                }
+                if (AssetDatabase.LoadMainAssetAtPath(path))
+                {
+                    Status("Choose a new asset path.", true);
+                    return;
+                }
                 var item = CreateInstance<NebulaPublication>();
                 AssetDatabase.CreateAsset(item, path);
                 SetPublication(item);
@@ -131,7 +123,10 @@ namespace Nebula.Editor
             var drop = Q<VisualElement>("drop");
             drop.RegisterCallback<DragUpdatedEvent>(e =>
             {
-                if (!publication || pending != null) return;
+                if (!publication || pending != null)
+                {
+                    return;
+                }
                 DragAndDrop.visualMode = DragAndDropVisualMode.Copy;
                 drop.AddToClassList("dragging");
                 e.StopPropagation();
@@ -139,7 +134,10 @@ namespace Nebula.Editor
             drop.RegisterCallback<DragLeaveEvent>(_ => drop.RemoveFromClassList("dragging"));
             drop.RegisterCallback<DragPerformEvent>(e =>
             {
-                if (!publication || pending != null) return;
+                if (!publication || pending != null)
+                {
+                    return;
+                }
                 DragAndDrop.AcceptDrag();
                 drop.RemoveFromClassList("dragging");
                 Add(DragAndDrop.objectReferences);
@@ -154,7 +152,11 @@ namespace Nebula.Editor
             list.selectionChanged += rows =>
             {
                 var index = rows.Cast<int>().DefaultIfEmpty(-1).First();
-                if (index >= 0) { selected = index; Inspect(); }
+                if (index >= 0)
+                {
+                    selected = index;
+                    Inspect();
+                }
             };
             Q<ToolbarSearchField>("search").RegisterValueChangedCallback(_ => RefreshRows());
             Q<DropdownField>("filter").RegisterValueChangedCallback(_ => RefreshRows());
@@ -163,8 +165,15 @@ namespace Nebula.Editor
             source.objectType = typeof(Object);
             source.RegisterValueChangedCallback(e =>
             {
-                try { NebulaPublication.CheckSource(e.newValue); Edit(row => row.Source = e.newValue); }
-                catch (Exception ex) { Status(ex.Message, true); }
+                try
+                {
+                    NebulaPublication.CheckSource(e.newValue);
+                    Edit(row => row.Source = e.newValue);
+                }
+                catch (Exception ex)
+                {
+                    Status(ex.Message, true);
+                }
                 Inspect();
             });
             Bind("address", (row, value) => row.Address = value.Trim());
@@ -173,9 +182,12 @@ namespace Nebula.Editor
             Bind("tags", (row, value) => row.Tags = value.Split(',').Select(t => t.Trim()).Where(t => t != "").ToArray());
             Bind("meta", (row, value) => row.Metadata = value);
             BindReview();
-            if (!publication && Selection.activeObject is NebulaPublication chosen) publication = chosen;
+            if (!publication && Selection.activeObject is NebulaPublication chosen)
+            {
+                publication = chosen;
+            }
             SetPublication(publication);
-            SetTab(review);
+            SetTab(isReview);
             Undo.undoRedoPerformed -= RefreshContent;
             Undo.undoRedoPerformed += RefreshContent;
         }
@@ -188,6 +200,74 @@ namespace Nebula.Editor
             api = null;
             identity = null;
         }
+
+        /// <summary>Opens the workspace and follows the selected publication when idle.</summary>
+        [MenuItem("Nebula/Content Workspace")]
+        public static void Open()
+        {
+            var window = GetWindow<NebulaWorkspace>();
+            window.titleContent = new GUIContent("Nebula Content");
+            window.minSize = new Vector2(840, 540);
+            window.Show();
+            if (window.pending == null && Selection.activeObject is NebulaPublication asset && window.list != null)
+            {
+                window.SetPublication(asset);
+                window.SetTab(false);
+            }
+        }
+
+        internal void ApplyDefaults(NebulaSettings settings)
+        {
+            if (IsBusy || Q<ObjectField>("project") == null)
+            {
+                return;
+            }
+            if (settings)
+            {
+                project = settings;
+            }
+            Q<ObjectField>("project").SetValueWithoutNotify(project);
+            LoadStaging();
+            UpdateState();
+        }
+
+        internal static void ToggleAccount()
+        {
+            Open();
+            var window = GetWindow<NebulaWorkspace>();
+            if (window.IsBusy)
+            {
+                return;
+            }
+            window.ApplyDefaults(NebulaProjectSettings.instance.Default);
+            if (window.api == null)
+            {
+                window.Run(window.Login);
+            }
+            else
+            {
+                window.Logout();
+                window.UpdateState();
+            }
+        }
+
+        internal static string UsageExample(NebulaPublication.Item entry)
+        {
+            if (!entry.Source || !ContentEntry.IsAddress(entry.Address))
+            {
+                return null;
+            }
+            return entry.Source is GameObject
+                ? $"await using var instance = await client.InstantiateAsync(\"{entry.Address}\");"
+                : $"await using var asset = await client.LoadAsync<UnityEngine.Object>(\"{entry.Address}\");";
+        }
+
+        private T Q<T>(string id) where T : VisualElement => rootVisualElement.Q<T>(id);
+
+        private void ShowElement(string id, bool show) =>
+            Q<VisualElement>(id).style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+
+        private void Enable(string id, bool enabled) => Q<VisualElement>(id).SetEnabled(enabled);
 
         private void SetPublication(NebulaPublication asset)
         {
@@ -203,7 +283,10 @@ namespace Nebula.Editor
 
         private void SetContainer(string id)
         {
-            if (!publication || id == publication.ContainerId) return;
+            if (!publication || id == publication.ContainerId)
+            {
+                return;
+            }
             Undo.RecordObject(publication, "Set Nebula container");
             publication.ContainerId = id;
             EditorUtility.SetDirty(publication);
@@ -213,12 +296,15 @@ namespace Nebula.Editor
 
         private void SetTab(bool showReview)
         {
-            review = showReview;
-            ShowElement("review", review);
-            ShowElement("assets", !review);
-            Q<Button>("assetsTab").EnableInClassList("current", !review);
-            Q<Button>("reviewTab").EnableInClassList("current", review);
-            if (review) ReviewStaging();
+            isReview = showReview;
+            ShowElement("review", isReview);
+            ShowElement("assets", !isReview);
+            Q<Button>("assetsTab").EnableInClassList("current", !isReview);
+            Q<Button>("reviewTab").EnableInClassList("current", isReview);
+            if (isReview)
+            {
+                ReviewStaging();
+            }
             UpdateState();
         }
 
@@ -228,7 +314,10 @@ namespace Nebula.Editor
             RefreshRows();
             Inspect();
             ValidateContent(false);
-            if (review) ReviewStaging();
+            if (isReview)
+            {
+                ReviewStaging();
+            }
             UpdateState();
         }
 
@@ -241,7 +330,10 @@ namespace Nebula.Editor
 
         private void Edit(Action<NebulaPublication.Item> change)
         {
-            if (Current == null) return;
+            if (Current == null)
+            {
+                return;
+            }
             Undo.RecordObject(publication, "Edit Nebula entry");
             change(Current);
             EditorUtility.SetDirty(publication);
@@ -251,7 +343,10 @@ namespace Nebula.Editor
 
         private void Add(Object[] sources)
         {
-            if (!publication) return;
+            if (!publication)
+            {
+                return;
+            }
             Undo.RecordObject(publication, "Add Nebula entries");
             var count = 0;
             string error = null;
@@ -259,14 +354,24 @@ namespace Nebula.Editor
             {
                 try
                 {
-                    if (publication.Items.Count >= 512) { error = "A publication supports 512 entries."; break; }
+                    if (publication.Items.Count >= 512)
+                    {
+                        error = "A publication supports 512 entries.";
+                        break;
+                    }
                     publication.Add(source);
                     selected = publication.Items.Count - 1;
                     count++;
                 }
-                catch (Exception ex) { error = ex.Message; }
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                }
             }
-            if (count > 0) EditorUtility.SetDirty(publication);
+            if (count > 0)
+            {
+                EditorUtility.SetDirty(publication);
+            }
             ClearFilters();
             RefreshContent();
             Status($"Added {count} of {sources.Length}. {error}", error != null);
@@ -274,7 +379,10 @@ namespace Nebula.Editor
 
         private void Remove(int index)
         {
-            if (!publication || index < 0 || index >= publication.Items.Count) return;
+            if (!publication || index < 0 || index >= publication.Items.Count)
+            {
+                return;
+            }
             Undo.RecordObject(publication, "Remove Nebula entry");
             publication.Items.RemoveAt(index);
             EditorUtility.SetDirty(publication);
@@ -284,7 +392,10 @@ namespace Nebula.Editor
 
         private static void Reveal(Object source)
         {
-            if (!source) return;
+            if (!source)
+            {
+                return;
+            }
             Selection.activeObject = source;
             EditorGUIUtility.PingObject(source);
         }
@@ -303,7 +414,10 @@ namespace Nebula.Editor
             {
                 var label = new Label { name = name, enableRichText = false };
                 label.AddToClassList("trim");
-                if (name == "subtitle") label.AddToClassList("muted");
+                if (name == "subtitle")
+                {
+                    label.AddToClassList("muted");
+                }
                 details.Add(label);
             }
             row.AddManipulator(new ContextualMenuManipulator(menu =>
@@ -331,14 +445,6 @@ namespace Nebula.Editor
             row.Q<Image>().image = entry.Source ? AssetPreview.GetMiniThumbnail(entry.Source) : null;
         }
 
-        internal static string UsageExample(NebulaPublication.Item entry)
-        {
-            if (!entry.Source || !ContentEntry.IsAddress(entry.Address)) return null;
-            return entry.Source is GameObject
-                ? $"await using var instance = await client.InstantiateAsync(\"{entry.Address}\");"
-                : $"await using var asset = await client.LoadAsync<UnityEngine.Object>(\"{entry.Address}\");";
-        }
-
         private void ClearFilters()
         {
             Q<ToolbarSearchField>("search").SetValueWithoutNotify("");
@@ -350,19 +456,30 @@ namespace Nebula.Editor
             var filter = Q<DropdownField>("filter");
             var previous = filter.value;
             var choices = new List<string> { "All kinds" };
-            if (publication) choices.AddRange(publication.Items.Select(r => r.Kind).Where(k => !string.IsNullOrEmpty(k)).Distinct().OrderBy(k => k));
+            if (publication)
+            {
+                choices.AddRange(publication.Items.Select(r => r.Kind).Where(k => !string.IsNullOrEmpty(k)).Distinct().OrderBy(k => k));
+            }
             filter.choices = choices;
             filter.SetValueWithoutNotify(choices.Contains(previous) ? previous : choices[0]);
             var query = Q<ToolbarSearchField>("search").value ?? "";
             visible.Clear();
             if (publication)
+            {
                 for (int i = 0; i < publication.Items.Count; i++)
                 {
                     var r = publication.Items[i];
-                    if (filter.value != choices[0] && r.Kind != filter.value) continue;
+                    if (filter.value != choices[0] && r.Kind != filter.value)
+                    {
+                        continue;
+                    }
                     var text = $"{r.Address} {r.Key} {r.Kind} {(r.Source ? r.Source.name : "")} {string.Join(" ", r.Tags ?? Array.Empty<string>())}";
-                    if (text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) visible.Add(i);
+                    if (text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        visible.Add(i);
+                    }
                 }
+            }
             if (!visible.Contains(selected))
             {
                 selected = visible.Count == 0 ? -1 : visible[0];
@@ -389,7 +506,10 @@ namespace Nebula.Editor
             Q<Label>("guide").text = !publication
                 ? "1    Choose a publication.\n\n2    Add your assets and set their stable addresses.\n\n3    Select Build & release to review your targets. Promotion is a separate step."
                 : "Select an entry to edit its public address, load key and optional metadata.";
-            if (item == null) return;
+            if (item == null)
+            {
+                return;
+            }
             Q<ObjectField>("source").SetValueWithoutNotify(item.Source);
             Q<TextField>("address").SetValueWithoutNotify(item.Address);
             Q<TextField>("key").SetValueWithoutNotify(item.Key);
@@ -400,32 +520,49 @@ namespace Nebula.Editor
             image.image = null;
             var fingerprint = Q<Label>("fingerprint");
             fingerprint.text = "Assign a valid source.";
-            if (!item.Source) return;
+            if (!item.Source)
+            {
+                return;
+            }
             try
             {
                 var source = item.Source;
                 fingerprint.text = "Dependencies   " + NebulaPublication.DependencyFingerprint(source);
                 image.image = PublicationExtensions.All.Select(e => e.Preview(source)).FirstOrDefault(t => t);
-                if (image.image) return;
+                if (image.image)
+                {
+                    return;
+                }
                 image.image = AssetPreview.GetAssetPreview(source) ?? AssetPreview.GetMiniThumbnail(source);
                 image.schedule.Execute(() =>
                 {
                     if (source && Current?.Source == source && AssetPreview.GetAssetPreview(source) is Texture2D texture)
+                    {
                         image.image = texture;
+                    }
                 }).StartingIn(350);
             }
-            catch (Exception ex) { Status(ex.Message, true); }
+            catch (Exception ex)
+            {
+                Status(ex.Message, true);
+            }
         }
 
         private void Suggestions()
         {
             var source = Current?.Source;
-            if (!source) return;
+            if (!source)
+            {
+                return;
+            }
             var names = publication.Items.Select(r => r.Kind).Concat(new[] { source.GetType().Name })
                 .Concat(PublicationExtensions.All.SelectMany(e => e.Kinds(source)))
                 .Where(k => !string.IsNullOrWhiteSpace(k)).Distinct().OrderBy(k => k);
             var menu = new GenericDropdownMenu();
-            foreach (var kind in names) menu.AddItem(kind, false, () => Q<TextField>("kind").value = kind);
+            foreach (var kind in names)
+            {
+                menu.AddItem(kind, false, () => Q<TextField>("kind").value = kind);
+            }
             var button = Q<Button>("suggest");
             menu.DropDown(button.worldBound, button, DropdownMenuSizeMode.Content);
         }
@@ -434,7 +571,11 @@ namespace Nebula.Editor
         {
             var issues = Q<ScrollView>("issues");
             issues.Clear();
-            if (!publication) { ShowElement("issues", false); return false; }
+            if (!publication)
+            {
+                ShowElement("issues", false);
+                return false;
+            }
             var errors = publication.Validate();
             foreach (var error in errors)
             {
@@ -442,19 +583,27 @@ namespace Nebula.Editor
                 var button = new Button(() =>
                 {
                     SetTab(false);
-                    if (error.Index < 0) { Q<TextField>("container").Focus(); return; }
+                    if (error.Index < 0)
+                    {
+                        Q<TextField>("container").Focus();
+                        return;
+                    }
                     ClearFilters();
                     selected = error.Index;
                     RefreshRows();
                     list.ScrollToItem(selected);
                     Inspect();
                     Reveal(Current?.Source);
-                }) { text = label, tooltip = label, enableRichText = false };
+                })
+                { text = label, tooltip = label, enableRichText = false };
                 button.AddToClassList("issue");
                 issues.Add(button);
             }
             ShowElement("issues", errors.Count > 0);
-            if (report) Status(errors.Count == 0 ? "Ready to build." : $"Resolve {errors.Count} issues before building.", errors.Count > 0);
+            if (report)
+            {
+                Status(errors.Count == 0 ? "Ready to build." : $"Resolve {errors.Count} issues before building.", errors.Count > 0);
+            }
             return errors.Count == 0;
         }
     }

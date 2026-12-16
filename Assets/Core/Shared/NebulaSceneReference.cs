@@ -9,7 +9,12 @@ namespace Nebula.Shared
     [CreateAssetMenu(fileName = "SceneReference", menuName = "Nebula/Scene Reference")]
     public sealed class NebulaSceneReference : ScriptableObject
     {
-        [HideInInspector] public string SceneGuid;
-        [HideInInspector] public string ScenePath;
+        /// <summary>Editor asset identifier used to resolve the scene at build time.</summary>
+        [field: SerializeField, HideInInspector]
+        public string SceneGuid { get; set; }
+
+        /// <summary>Scene path in the published bundle for the caller's scene transition.</summary>
+        [field: SerializeField, HideInInspector]
+        public string ScenePath { get; set; }
     }
 }
